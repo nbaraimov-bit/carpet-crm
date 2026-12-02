@@ -118,6 +118,12 @@
     linear-gradient(135deg, rgba(28, 24, 62, .95), rgba(12, 20, 43, .96));
 }
 
+.mini-game-card--neon .mini-game-art {
+  background:
+    radial-gradient(ellipse at 50% 45%, rgba(74, 215, 201, .22), transparent 34%),
+    linear-gradient(135deg, rgba(11, 28, 58, .98), rgba(12, 15, 42, .98));
+}
+
 .mini-game-art::before,
 .mini-game-art::after {
   position: absolute;
@@ -193,6 +199,45 @@
 .bubble-five,
 .game-art-shot {
   fill: #f45a8a;
+}
+
+.game-art-galaxy-orbit {
+  fill: none;
+  stroke: rgba(89, 239, 214, .3);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 6;
+}
+
+.game-art-galaxy-star {
+  fill: #aaff62;
+  filter: drop-shadow(0 0 4px #aaff62);
+}
+
+.star-b { fill: #68e6ff; }
+.star-c { fill: #f3fbff; }
+
+.game-art-plane {
+  fill: #aaff3c;
+  stroke: #eaffc0;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 7px #aaff3c);
+}
+
+.game-art-plane-core { fill: #1a5260; }
+
+.game-art-scout {
+  fill: #d92751;
+  stroke: #ff8893;
+  stroke-width: 1.5;
+  filter: drop-shadow(0 0 5px #f43b5d);
+}
+
+.game-art-flight-line {
+  stroke: #65f2dc;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 4 5;
+  opacity: .65;
 }
 
 .bubble-two,

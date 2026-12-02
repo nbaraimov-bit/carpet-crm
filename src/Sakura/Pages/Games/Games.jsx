@@ -18,6 +18,14 @@ const games = [
     page: "bubbleShooter",
   },
   {
+    id: "neon-galaxy",
+    title: "Neon Galaxy",
+    description: "Neon samolyot bilan galaktikani kesib o‘ting.",
+    artwork: "neon",
+    available: true,
+    page: "neonGalaxy",
+  },
+  {
     id: "sausage-dash",
     title: "Sausage Dash",
     description: "To‘siqlardan qochib, marraga yetib boring.",
@@ -43,6 +51,21 @@ function GameArtwork({ type }) {
 
   if (type === "sausage") {
     return <svg viewBox="0 0 180 140" aria-hidden="true"><path d="M33 93c-9-10-6-29 6-36l78-31c14-6 31 1 36 15s-2 30-16 35L59 108c-10 4-20-2-26-15Z" fill="#e98557" stroke="#ffd0a8" strokeWidth="4"/><path d="m43 80 101-39" stroke="#f7b17a" strokeWidth="4" strokeLinecap="round"/><path d="m28 39 15 11-9 15M145 99l13-13-3-16" fill="none" stroke="#d75c83" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+  }
+
+  if (type === "neon") {
+    return (
+      <svg viewBox="0 0 180 140" aria-hidden="true" focusable="false">
+        <circle className="game-art-galaxy-orbit" cx="90" cy="70" r="51" />
+        <circle className="game-art-galaxy-star star-a" cx="43" cy="37" r="3" />
+        <circle className="game-art-galaxy-star star-b" cx="137" cy="35" r="2" />
+        <circle className="game-art-galaxy-star star-c" cx="146" cy="101" r="3" />
+        <path className="game-art-scout" d="m49 95 8-12 14-5 9 6-9 11-13 4Z" />
+        <path className="game-art-plane" d="m90 28 16 51-16-8-16 8Z" />
+        <path className="game-art-plane-core" d="m90 40 5 26-5-3-5 3Z" />
+        <path className="game-art-flight-line" d="M90 83v35" />
+      </svg>
+    );
   }
 
   return (

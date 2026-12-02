@@ -12,6 +12,7 @@ import TeamsPanel from "../Pages/Teams/TeamsPanel";
 import Games from "../Pages/Games/Games";
 import BlockPuzzle from "../Games/BlockPuzzle/BlockPuzzle";
 import BubbleShooter from "../Games/BubbleShooter/BubbleShooter";
+import NeonGalaxy from "../Games/NeonGalaxy/NeonGalaxy";
 import BottomNavigation from "../BottomNavigation/BottomNavigation";
 import StatsPage from "../Pages/Stats/StatsPage";
 import ExpenseTab from "../Pages/Stats/ExpenseTab/ExpenseTab";
@@ -1255,6 +1256,9 @@ function App() {
     {page === "bubbleShooter" && (
       <BubbleShooter onBack={() => setPage("games")} />
     )}
+    {page === "neonGalaxy" && (
+      <NeonGalaxy onBack={() => setPage("games")} />
+    )}
 
     {page === "archive" && (
       <ArchivePage/>
@@ -1262,7 +1266,7 @@ function App() {
 
 
     <BottomNavigation
-      page={page === "blockPuzzle" ? "games" : page}
+      page={page === "blockPuzzle" || page === "neonGalaxy" ? "games" : page}
       setPage={setPage}
       currentWorker={currentWorker}
     />
