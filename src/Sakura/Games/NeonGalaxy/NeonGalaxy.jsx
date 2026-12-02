@@ -1,10 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import "./NeonGalaxy.css";
+import {
+  DroneShot,
+  DroneSprite,
+  GalaxyBackdrop,
+  GalaxyDefs,
+  Grunt,
+  Joystick,
+  Missile,
+  PlaneSprite,
+  Scout,
+  UpgradeIcon,
+} from "./NeonGalaxySvg";
 
-const WIDTH = 400;
-const HEIGHT = 640;
+const WIDTH = 460;
+const HEIGHT = 720;
 const CENTER = { x: WIDTH / 2, y: HEIGHT / 2 };
-const JOYSTICK = { x: 72, y: 560, radius: 47 };
+const JOYSTICK = { x: 78, y: 630, radius: 47 };
 const MAX_JOYSTICK = 35;
 const STARTING_HP = 10;
 
@@ -29,7 +41,7 @@ const INITIAL_ENGINE = {
   choiceShown: false,
   upgrade: null,
   joystick: { x: 0, y: 0 },
-  shift: { x: 0, y: 0 },
+  plane: { x: CENTER.x, y: CENTER.y, heading: -Math.PI / 2 },
 };
 
 function freshEngine() {
@@ -38,7 +50,7 @@ function freshEngine() {
     enemies: [],
     projectiles: [],
     joystick: { x: 0, y: 0 },
-    shift: { x: 0, y: 0 },
+    plane: { x: CENTER.x, y: CENTER.y, heading: -Math.PI / 2 },
   };
 }
 
@@ -46,9 +58,17 @@ function distanceBetween(first, second) {
   return Math.hypot(first.x - second.x, first.y - second.y);
 }
 
+function clamp(value, minimum, maximum) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function normalizeAngle(angle) {
+  return Math.atan2(Math.sin(angle), Math.cos(angle));
+}
+
 function spawnEnemy(engine) {
   const angle = Math.random() * Math.PI * 2;
-  const radius = 340 + Math.random() * 95;
+  const radius = 390 + Math.random() * 95;
   const grunt = engine.elapsed >= 30 && Math.random() >= 0.7;
   const type = grunt ? "grunt" : "scout";
   const x = CENTER.x + Math.cos(angle) * radius;
@@ -63,11 +83,11 @@ function spawnEnemy(engine) {
     hp: maxHp,
     maxHp,
     speed: grunt ? 30 : 42,
-    angle: Math.atan2(CENTER.y - y, CENTER.x - x) * (180 / Math.PI) + 90,
+    angle: Math.atan2(engine.plane.y - y, engine.plane.x - x) * (180 / Math.PI) + 90,
   });
 }
 
-function addProjectile(engine, source, damage, color) {
+function addProjectile(engine, source, damage, color, kind, initialAngle) {
   if (!engine.enemies.length) return;
 
   let target = engine.enemies[0];
@@ -90,12 +110,17 @@ function addProjectile(engine, source, damage, color) {
     id: engine.nextId++,
     x: source.x,
     y: source.y,
-    vx: direction.x / length,
-    vy: direction.y / length,
+    angle: initialAngle ?? Math.atan2(direction.y, direction.x),
     targetId: target.id,
     damage,
     color,
-    speed: source === CENTER ? 310 : 270,
+    kind,
+    speed: kind === "missile" ? 22 : 270,
+    acceleration: kind === "missile" ? 250 : 0,
+    maxSpeed: kind === "missile" ? 285 : 270,
+    turnRate: kind === "missile" ? 4.8 : 0,
+    directionX: direction.x / length,
+    directionY: direction.y / length,
   });
 }
 
@@ -107,47 +132,6 @@ function getPoint(event) {
   const matrix = svg.getScreenCTM();
   if (!matrix) return JOYSTICK;
   return screenPoint.matrixTransform(matrix.inverse());
-}
-
-function StarLayer({ shift }) {
-  const offsets = [-WIDTH, 0, WIDTH];
-
-  return offsets.flatMap((offsetX) => offsets.map((offsetY) => (
-    <g key={`${offsetX}-${offsetY}`} transform={`translate(${shift.x + offsetX} ${shift.y + offsetY})`}>
-      {STAR_FIELD.map((star, index) => (
-        <circle
-          key={`${offsetX}-${offsetY}-${index}`}
-          cx={star.x}
-          cy={star.y}
-          r={star.r}
-          fill={index % 5 === 0 ? "#94fff0" : "#ffffff"}
-          opacity={star.opacity}
-        />
-      ))}
-    </g>
-  )));
-}
-
-function Scout({ enemy }) {
-  return (
-    <g className="neon-enemy neon-scout" transform={`translate(${enemy.x} ${enemy.y}) rotate(${enemy.angle})`}>
-      <path d="M0-19 9-7 22 5 7 7 0 18-7 7-22 5-9-7Z" />
-      <path d="M0-12 5-3 0 7-5-3Z" className="neon-enemy-core" />
-      <path d="M-18 4-29 9M18 4l11 5" className="neon-enemy-wing" />
-      <circle cy="-3" r="2.5" className="neon-enemy-eye" />
-    </g>
-  );
-}
-
-function Grunt({ enemy }) {
-  return (
-    <g className="neon-enemy neon-grunt" transform={`translate(${enemy.x} ${enemy.y}) rotate(${enemy.angle})`}>
-      <path d="M0-23 13-13 21 8 10 17 0 12-10 17-21 8-13-13Z" />
-      <path d="M-7-10h14l4 12H-11Z" className="neon-enemy-core" />
-      <path d="M-16-2-28 10M16-2l12 12M-7 16l-6 10M7 16l6 10" className="neon-enemy-wing" />
-      <circle cy="-4" r="3" className="neon-enemy-eye" />
-    </g>
-  );
 }
 
 export default function NeonGalaxy({ onBack }) {
@@ -175,10 +159,14 @@ export default function NeonGalaxy({ onBack }) {
         current.spawnTimer += delta;
         current.fireTimer += delta;
         current.droneTimer += delta;
-        current.shift.x = (current.shift.x - current.joystick.x * delta * 42 + WIDTH * 2) % WIDTH;
-        current.shift.y = (current.shift.y - current.joystick.y * delta * 42 + HEIGHT * 2) % HEIGHT;
 
-        const spawnDelay = current.elapsed < 10 ? 0.7 : current.elapsed < 20 ? 0.5 : 0.4;
+        if (Math.hypot(current.joystick.x, current.joystick.y) > 0.05) {
+          current.plane.x = clamp(current.plane.x + current.joystick.x * 155 * delta, 28, WIDTH - 28);
+          current.plane.y = clamp(current.plane.y + current.joystick.y * 155 * delta, 32, HEIGHT - 32);
+          current.plane.heading = Math.atan2(current.joystick.y, current.joystick.x);
+        }
+
+        const spawnDelay = current.elapsed < 10 ? 1 : current.elapsed < 20 ? 0.8 : current.elapsed < 30 ? 0.7 : 0.5;
         while (current.spawnTimer >= spawnDelay) {
           current.spawnTimer -= spawnDelay;
           spawnEnemy(current);
@@ -187,7 +175,7 @@ export default function NeonGalaxy({ onBack }) {
         const fireDelay = current.upgrade === "rapid" ? 0.5 : 1;
         while (current.fireTimer >= fireDelay) {
           current.fireTimer -= fireDelay;
-          addProjectile(current, CENTER, 10, "#b7ff4e");
+          addProjectile(current, current.plane, 10, "#b7ff4e", "missile", current.plane.heading);
         }
 
         if (current.upgrade === "drone") {
@@ -195,15 +183,15 @@ export default function NeonGalaxy({ onBack }) {
             current.droneTimer -= 0.2;
             const droneAngle = current.elapsed * 2.8;
             const droneSource = {
-              x: CENTER.x + Math.cos(droneAngle) * 48,
-              y: CENTER.y + Math.sin(droneAngle) * 48,
+              x: current.plane.x + Math.cos(droneAngle) * 48,
+              y: current.plane.y + Math.sin(droneAngle) * 48,
             };
-            addProjectile(current, droneSource, 2, "#67e9ff");
+            addProjectile(current, droneSource, 2, "#67e9ff", "drone-shot");
           }
         }
 
         current.enemies.forEach((enemy) => {
-          const direction = { x: CENTER.x - enemy.x, y: CENTER.y - enemy.y };
+          const direction = { x: current.plane.x - enemy.x, y: current.plane.y - enemy.y };
           const length = Math.hypot(direction.x, direction.y) || 1;
           enemy.x += (direction.x / length) * enemy.speed * delta;
           enemy.y += (direction.y / length) * enemy.speed * delta;
@@ -217,11 +205,13 @@ export default function NeonGalaxy({ onBack }) {
           if (!target) return;
 
           const direction = { x: target.x - projectile.x, y: target.y - projectile.y };
-          const length = Math.hypot(direction.x, direction.y) || 1;
-          projectile.vx = direction.x / length;
-          projectile.vy = direction.y / length;
-          projectile.x += projectile.vx * projectile.speed * delta;
-          projectile.y += projectile.vy * projectile.speed * delta;
+          const targetAngle = Math.atan2(direction.y, direction.x);
+          const angleDifference = normalizeAngle(targetAngle - projectile.angle);
+          const turnAmount = projectile.turnRate * delta;
+          projectile.angle += clamp(angleDifference, -turnAmount, turnAmount);
+          projectile.speed = Math.min(projectile.maxSpeed, projectile.speed + projectile.acceleration * delta);
+          projectile.x += Math.cos(projectile.angle) * projectile.speed * delta;
+          projectile.y += Math.sin(projectile.angle) * projectile.speed * delta;
 
           if (distanceBetween(projectile, target) < 16) {
             target.hp -= projectile.damage;
@@ -237,7 +227,7 @@ export default function NeonGalaxy({ onBack }) {
         current.projectiles = survivingProjectiles;
         current.enemies = current.enemies.filter((enemy) => {
           if (defeatedIds.has(enemy.id)) return false;
-          if (distanceBetween(enemy, CENTER) < 28) {
+          if (distanceBetween(enemy, current.plane) < 28) {
             current.hp -= 1;
             return false;
           }
@@ -258,8 +248,8 @@ export default function NeonGalaxy({ onBack }) {
           ...current,
           enemies: [...current.enemies],
           projectiles: [...current.projectiles],
-          shift: { ...current.shift },
           joystick: { ...current.joystick },
+          plane: { ...current.plane },
         });
       }
 
@@ -328,11 +318,11 @@ export default function NeonGalaxy({ onBack }) {
     setJoystick(nextJoystick);
   }
 
-  const planeAngle = Math.atan2(joystick.y, joystick.x) * (180 / Math.PI) + 90;
+  const planeAngle = engine.plane.heading * (180 / Math.PI) + 90;
   const droneAngle = engine.elapsed * 2.8;
   const dronePosition = {
-    x: CENTER.x + Math.cos(droneAngle) * 48,
-    y: CENTER.y + Math.sin(droneAngle) * 48,
+    x: engine.plane.x + Math.cos(droneAngle) * 48,
+    y: engine.plane.y + Math.sin(droneAngle) * 48,
   };
   const phase = engine.elapsed < 10 ? "SEKTOR 01" : engine.elapsed < 20 ? "SEKTOR 02" : "SEKTOR 03";
   const hpPercent = `${Math.max(0, engine.hp) * 10}%`;
@@ -364,36 +354,14 @@ export default function NeonGalaxy({ onBack }) {
           onPointerUp={stopJoystick}
           onPointerCancel={stopJoystick}
         >
-          <defs>
-            <linearGradient id="neon-space" x1="0" y1="0" x2="1" y2="1">
-              <stop stopColor="#070a25" />
-              <stop offset=".52" stopColor="#101344" />
-              <stop offset="1" stopColor="#160a2f" />
-            </linearGradient>
-            <radialGradient id="neon-nebula" cx="50%" cy="45%" r="72%">
-              <stop stopColor="#1bd5d0" stopOpacity=".18" />
-              <stop offset=".45" stopColor="#6d3dce" stopOpacity=".12" />
-              <stop offset="1" stopColor="#0a0924" stopOpacity="0" />
-            </radialGradient>
-            <filter id="neon-glow" x="-100%" y="-100%" width="300%" height="300%">
-              <feGaussianBlur stdDeviation="4" result="blur" />
-              <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-            </filter>
-            <filter id="neon-soft-glow" x="-100%" y="-100%" width="300%" height="300%">
-              <feGaussianBlur stdDeviation="12" />
-            </filter>
-          </defs>
-
-          <rect width={WIDTH} height={HEIGHT} fill="url(#neon-space)" />
-          <ellipse cx="205" cy="285" rx="225" ry="285" fill="url(#neon-nebula)" />
-          <path className="neon-galaxy-ribbon" d="M-80 185C65 60 199 124 480 20M-110 490C100 372 238 442 480 314" />
-          <StarLayer shift={engine.shift} />
+          <GalaxyDefs />
+          <GalaxyBackdrop width={WIDTH} height={HEIGHT} stars={STAR_FIELD} />
 
           <g className="neon-projectiles">
             {engine.projectiles.map((projectile) => (
-              <g key={projectile.id} transform={`translate(${projectile.x} ${projectile.y}) rotate(${Math.atan2(projectile.vy, projectile.vx) * (180 / Math.PI) + 90})`}>
-                <path d="M0-10 3 6 0 10-3 6Z" fill={projectile.color} filter="url(#neon-glow)" />
-              </g>
+              projectile.kind === "missile"
+                ? <Missile key={projectile.id} projectile={projectile} />
+                : <DroneShot key={projectile.id} projectile={projectile} />
             ))}
           </g>
 
@@ -408,34 +376,25 @@ export default function NeonGalaxy({ onBack }) {
           </g>
 
           {engine.upgrade === "drone" && (
-            <g className="neon-drone" transform={`translate(${dronePosition.x} ${dronePosition.y}) rotate(${droneAngle * (180 / Math.PI) + 90})`}>
-              <circle r="15" />
-              <path d="M0-11 7 8 0 5-7 8Z" />
-              <path d="M-14 0h-6M14 0h6" />
-            </g>
+            <DroneSprite position={dronePosition} rotation={droneAngle * (180 / Math.PI) + 90} />
           )}
 
-          <g className="neon-plane" transform={`translate(${CENTER.x} ${CENTER.y}) rotate(${planeAngle})`}>
-            <circle r="36" className="neon-plane-aura" />
-            <path d="M0-30 16 21 0 14-16 21Z" className="neon-plane-body" />
-            <path d="M0-18 5 8 0 5-5 8Z" className="neon-plane-cockpit" />
-            <path d="M-12 13h24" className="neon-plane-wing" />
-          </g>
-
-          <g className="neon-joystick" transform={`translate(${JOYSTICK.x} ${JOYSTICK.y})`}>
-            <circle r="48" className="neon-joystick-base" />
-            <circle r="35" className="neon-joystick-ring" />
-            <circle cx={joystick.x * MAX_JOYSTICK} cy={joystick.y * MAX_JOYSTICK} r="16" className="neon-joystick-knob" />
-            <path d="m0-26 4 8h-8ZM26 0l-8 4v-8ZM0 26l-4-8h8ZM-26 0l8-4v8Z" className="neon-joystick-arrows" />
-            <text y="72" textAnchor="middle">BURING</text>
-          </g>
+          <PlaneSprite position={engine.plane} rotation={planeAngle} />
+          <Joystick
+            position={{
+              x: JOYSTICK.x,
+              y: JOYSTICK.y,
+              knobX: joystick.x * MAX_JOYSTICK,
+              knobY: joystick.y * MAX_JOYSTICK,
+            }}
+          />
         </svg>
 
         {gameStatus === "ready" && (
           <div className="neon-overlay">
             <span className="neon-overlay-kicker">SEKTOR 01 · SCOUT SIGNAL</span>
             <h2>Galaktikaga uching</h2>
-            <p>Pastdagi kursorni buring. Samolyot markazda qoladi, galaktika esa siz tanlagan tomonga oqadi.</p>
+            <p>Pastdagi kursorni buring. Samolyotni ekranda o‘zingiz xohlagan tomonga olib boring va dushmanlardan qoching.</p>
             <button type="button" onClick={startGame}>O‘YINNI BOSHLASH <span>→</span></button>
           </div>
         )}
@@ -447,11 +406,11 @@ export default function NeonGalaxy({ onBack }) {
             <p>Keyingi janglar uchun bitta kuchaytirishni tanlang.</p>
             <div className="neon-choice-grid">
               <button type="button" onClick={() => chooseUpgrade("rapid")}>
-                <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m23 3-14 19h10l-2 15 14-20H21Z" /></svg>
+                <UpgradeIcon type="rapid" />
                 <strong>Raketa 2x</strong><small>Har 0.5 sekundda</small>
               </button>
               <button type="button" onClick={() => chooseUpgrade("drone")}>
-                <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="8" /><path d="M12 20H4m32 0h-8M20 12V4m0 32v-8" /></svg>
+                <UpgradeIcon type="drone" />
                 <strong>Dron</strong><small>0.2s · zarar 2</small>
               </button>
             </div>
