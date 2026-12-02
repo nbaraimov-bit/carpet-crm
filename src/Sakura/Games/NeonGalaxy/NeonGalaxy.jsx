@@ -92,8 +92,8 @@ function spawnEnemy(engine) {
   const type = grunt ? "grunt" : "scout";
   const side = Math.floor(Math.random() * 4);
   const edgeOffset = 30;
-  const x = side === 0 ? -edgeOffset : side === 1 ? WIDTH + edgeOffset : Math.random() * WIDTH;
-  const y = side === 2 ? -edgeOffset : side === 3 ? HEIGHT + edgeOffset : Math.random() * HEIGHT;
+  const x = engine.plane.x + (side === 0 ? -edgeOffset : side === 1 ? WIDTH + edgeOffset : Math.random() * WIDTH - CENTER.x);
+  const y = engine.plane.y + (side === 2 ? -edgeOffset : side === 3 ? HEIGHT + edgeOffset : Math.random() * HEIGHT - CENTER.y);
   const maxHp = grunt ? 15 : 10;
 
   engine.enemies.push({
@@ -153,12 +153,8 @@ export default function NeonGalaxy({ onBack }) {
   const [engine, setEngine] = useState(freshEngine);
   const [gameStatus, setGameStatus] = useState("ready");
   const [joystick, setJoystick] = useState({ x: 0, y: 0 });
-  const pointerDown = useRef(false);
+  const activePointerId = useRef(null);
   const engineRef = useRef(engine);
-
-  useEffect(() => {
-    engineRef.current = engine;
-  }, [engine]);
 
   useEffect(() => {
     let animationFrame;
@@ -175,13 +171,14 @@ export default function NeonGalaxy({ onBack }) {
         current.fireTimer += delta;
         current.droneTimer += delta;
 
-        if (Math.hypot(current.joystick.x, current.joystick.y) > 0.05) {
-          current.plane.x = clamp(current.plane.x + current.joystick.x * 155 * delta, 28, WIDTH - 28);
-          current.plane.y = clamp(current.plane.y + current.joystick.y * 155 * delta, 32, HEIGHT - 32);
+        const joystickMagnitude = Math.hypot(current.joystick.x, current.joystick.y);
+        if (joystickMagnitude > 0.05) {
+          current.plane.x += current.joystick.x * 155 * delta;
+          current.plane.y += current.joystick.y * 155 * delta;
           current.plane.heading = Math.atan2(current.joystick.y, current.joystick.x);
         }
-        current.shift.x = current.plane.x - CENTER.x;
-        current.shift.y = current.plane.y - CENTER.y;
+        current.shift.x = ((CENTER.x - current.plane.x) % WIDTH + WIDTH) % WIDTH;
+        current.shift.y = ((CENTER.y - current.plane.y) % HEIGHT + HEIGHT) % HEIGHT;
 
         if (current.upgrade === "drone") {
           const droneTarget = findNearestEnemy(current.enemies, current.plane);
@@ -191,8 +188,8 @@ export default function NeonGalaxy({ onBack }) {
           const targetDirectionLength = Math.hypot(targetDirection.x, targetDirection.y) || 1;
 
           const destination = {
-            x: clamp(current.plane.x + (targetDirection.x / targetDirectionLength) * 58, 24, WIDTH - 24),
-            y: clamp(current.plane.y + (targetDirection.y / targetDirectionLength) * 58, 28, HEIGHT - 28),
+            x: current.plane.x + (targetDirection.x / targetDirectionLength) * 58,
+            y: current.plane.y + (targetDirection.y / targetDirectionLength) * 58,
           };
           const droneDirection = {
             x: destination.x - current.drone.x,
@@ -318,7 +315,7 @@ export default function NeonGalaxy({ onBack }) {
     engineRef.current = nextEngine;
     setEngine(nextEngine);
     setJoystick({ x: 0, y: 0 });
-    pointerDown.current = false;
+    activePointerId.current = null;
     setGameStatus("playing");
   }
 
@@ -349,25 +346,25 @@ export default function NeonGalaxy({ onBack }) {
   }
 
   function handlePointerDown(event) {
-    if (gameStatus !== "playing") return;
+    if (gameStatus !== "playing" || activePointerId.current !== null) return;
     const point = getPoint(event);
     if (distanceBetween(point, JOYSTICK) > JOYSTICK.radius + 24) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    pointerDown.current = true;
+    activePointerId.current = event.pointerId;
     updateJoystick(point);
   }
 
   function handlePointerMove(event) {
-    if (!pointerDown.current) return;
+    if (activePointerId.current !== event.pointerId) return;
     event.preventDefault();
     updateJoystick(getPoint(event));
   }
 
   function stopJoystick(event) {
-    if (!pointerDown.current) return;
-    event.preventDefault();
-    pointerDown.current = false;
+    if (activePointerId.current === null || (event && activePointerId.current !== event.pointerId)) return;
+    event?.preventDefault();
+    activePointerId.current = null;
     const nextJoystick = { x: 0, y: 0 };
     engineRef.current.joystick = nextJoystick;
     setJoystick(nextJoystick);
@@ -404,33 +401,36 @@ export default function NeonGalaxy({ onBack }) {
           onPointerMove={handlePointerMove}
           onPointerUp={stopJoystick}
           onPointerCancel={stopJoystick}
+          onLostPointerCapture={stopJoystick}
         >
           <GalaxyDefs />
           <GalaxyBackdrop width={WIDTH} height={HEIGHT} stars={STAR_FIELD} shift={engine.shift} />
 
-          <g className="neon-projectiles">
-            {engine.projectiles.map((projectile) => (
-              projectile.kind === "missile"
-                ? <Missile key={projectile.id} projectile={projectile} />
-                : <DroneShot key={projectile.id} projectile={projectile} />
-            ))}
+          <g transform={`translate(${CENTER.x - engine.plane.x} ${CENTER.y - engine.plane.y})`}>
+            <g className="neon-projectiles">
+              {engine.projectiles.map((projectile) => (
+                projectile.kind === "missile"
+                  ? <Missile key={projectile.id} projectile={projectile} />
+                  : <DroneShot key={projectile.id} projectile={projectile} />
+              ))}
+            </g>
+
+            <g className="neon-enemies">
+              {engine.enemies.map((enemy) => (
+                <g key={enemy.id}>
+                  {enemy.type === "grunt" ? <Grunt enemy={enemy} /> : <Scout enemy={enemy} />}
+                  <rect className="neon-enemy-health-bg" x={enemy.x - 11} y={enemy.y + 16} width="22" height="2" rx="1" />
+                  <rect className="neon-enemy-health" x={enemy.x - 11} y={enemy.y + 16} width={22 * (enemy.hp / enemy.maxHp)} height="2" rx="1" />
+                </g>
+              ))}
+
+              {engine.upgrade === "drone" && (
+                <DroneSprite position={dronePosition} rotation={engine.drone.angle * (180 / Math.PI) + 90} />
+              )}
+            </g>
           </g>
 
-          <g className="neon-enemies">
-            {engine.enemies.map((enemy) => (
-              <g key={enemy.id}>
-                {enemy.type === "grunt" ? <Grunt enemy={enemy} /> : <Scout enemy={enemy} />}
-                <rect className="neon-enemy-health-bg" x={enemy.x - 11} y={enemy.y + 16} width="22" height="2" rx="1" />
-                <rect className="neon-enemy-health" x={enemy.x - 11} y={enemy.y + 16} width={22 * (enemy.hp / enemy.maxHp)} height="2" rx="1" />
-              </g>
-            ))}
-          </g>
-
-          {engine.upgrade === "drone" && (
-            <DroneSprite position={dronePosition} rotation={engine.drone.angle * (180 / Math.PI) + 90} />
-          )}
-
-          <PlaneSprite position={engine.plane} rotation={planeAngle} />
+          <PlaneSprite position={CENTER} rotation={planeAngle} />
           <Joystick
             position={{
               x: JOYSTICK.x,
