@@ -70,13 +70,30 @@ function normalizeAngle(angle) {
   return Math.atan2(Math.sin(angle), Math.cos(angle));
 }
 
+function findNearestEnemy(enemies, source, excludedIds = new Set(), preferredTargetId) {
+  const preferredTarget = enemies.find((enemy) => enemy.id === preferredTargetId && !excludedIds.has(enemy.id));
+  if (preferredTarget) return preferredTarget;
+
+  let closestTarget = null;
+  let closestDistance = Infinity;
+  enemies.forEach((enemy) => {
+    if (excludedIds.has(enemy.id)) return;
+    const enemyDistance = distanceBetween(source, enemy);
+    if (enemyDistance < closestDistance) {
+      closestTarget = enemy;
+      closestDistance = enemyDistance;
+    }
+  });
+  return closestTarget;
+}
+
 function spawnEnemy(engine) {
-  const angle = Math.random() * Math.PI * 2;
-  const radius = 390 + Math.random() * 95;
   const grunt = engine.elapsed >= 30 && Math.random() >= 0.7;
   const type = grunt ? "grunt" : "scout";
-  const x = CENTER.x + Math.cos(angle) * radius;
-  const y = CENTER.y + Math.sin(angle) * radius;
+  const side = Math.floor(Math.random() * 4);
+  const edgeOffset = 30;
+  const x = side === 0 ? -edgeOffset : side === 1 ? WIDTH + edgeOffset : Math.random() * WIDTH;
+  const y = side === 2 ? -edgeOffset : side === 3 ? HEIGHT + edgeOffset : Math.random() * HEIGHT;
   const maxHp = grunt ? 15 : 10;
 
   engine.enemies.push({
@@ -94,18 +111,8 @@ function spawnEnemy(engine) {
 function addProjectile(engine, source, damage, color, kind, initialAngle, preferredTargetId) {
   if (!engine.enemies.length) return;
 
-  const preferredTarget = engine.enemies.find((enemy) => enemy.id === preferredTargetId);
-  let target = preferredTarget || engine.enemies[0];
-  let closestDistance = distanceBetween(source, target);
-  if (!preferredTarget) {
-    engine.enemies.slice(1).forEach((enemy) => {
-      const enemyDistance = distanceBetween(source, enemy);
-      if (enemyDistance < closestDistance) {
-        target = enemy;
-        closestDistance = enemyDistance;
-      }
-    });
-  }
+  const target = findNearestEnemy(engine.enemies, source, new Set(), preferredTargetId);
+  if (!target) return;
 
   const direction = {
     x: target.x - source.x,
@@ -126,6 +133,7 @@ function addProjectile(engine, source, damage, color, kind, initialAngle, prefer
     acceleration: kind === "missile" ? 250 : 0,
     maxSpeed: kind === "missile" ? 285 : 270,
     turnRate: kind === "missile" ? 2.8 : 0,
+    lifetime: kind === "missile" ? 5 : 1.5,
     directionX: direction.x / length,
     directionY: direction.y / length,
   });
@@ -172,23 +180,20 @@ export default function NeonGalaxy({ onBack }) {
           current.plane.y = clamp(current.plane.y + current.joystick.y * 155 * delta, 32, HEIGHT - 32);
           current.plane.heading = Math.atan2(current.joystick.y, current.joystick.x);
         }
-        current.shift.x = (current.shift.x + current.joystick.x * delta * 78 + WIDTH) % WIDTH;
-        current.shift.y = (current.shift.y + current.joystick.y * delta * 78 + HEIGHT) % HEIGHT;
+        current.shift.x = current.plane.x - CENTER.x;
+        current.shift.y = current.plane.y - CENTER.y;
 
         if (current.upgrade === "drone") {
-          let droneTarget = null;
-          let closestTargetDistance = Infinity;
-          current.enemies.forEach((enemy) => {
-            const enemyDistance = distanceBetween(current.plane, enemy);
-            if (enemyDistance < closestTargetDistance) {
-              droneTarget = enemy;
-              closestTargetDistance = enemyDistance;
-            }
-          });
+          const droneTarget = findNearestEnemy(current.enemies, current.plane);
+          const targetDirection = droneTarget
+            ? { x: droneTarget.x - current.plane.x, y: droneTarget.y - current.plane.y }
+            : { x: 1, y: 0 };
+          const targetDirectionLength = Math.hypot(targetDirection.x, targetDirection.y) || 1;
 
-          const destination = droneTarget
-            ? { x: droneTarget.x, y: droneTarget.y }
-            : { x: current.plane.x + 42, y: current.plane.y };
+          const destination = {
+            x: clamp(current.plane.x + (targetDirection.x / targetDirectionLength) * 58, 24, WIDTH - 24),
+            y: clamp(current.plane.y + (targetDirection.y / targetDirectionLength) * 58, 28, HEIGHT - 28),
+          };
           const droneDirection = {
             x: destination.x - current.drone.x,
             y: destination.y - current.drone.y,
@@ -197,7 +202,7 @@ export default function NeonGalaxy({ onBack }) {
           const droneStep = Math.min(droneDistance, 180 * delta);
           current.drone.x += (droneDirection.x / droneDistance) * droneStep;
           current.drone.y += (droneDirection.y / droneDistance) * droneStep;
-          current.drone.angle = Math.atan2(droneDirection.y, droneDirection.x);
+          current.drone.angle = Math.atan2(targetDirection.y, targetDirection.x);
           current.drone.targetId = droneTarget?.id ?? null;
         }
 
@@ -208,19 +213,27 @@ export default function NeonGalaxy({ onBack }) {
         }
 
         const fireDelay = current.upgrade === "rapid" ? 0.5 : 1;
-        while (current.fireTimer >= fireDelay) {
-          current.fireTimer -= fireDelay;
-          addProjectile(current, current.plane, 10, "#b7ff4e", "missile", current.plane.heading);
+        if (current.enemies.length) {
+          while (current.fireTimer >= fireDelay) {
+            current.fireTimer -= fireDelay;
+            addProjectile(current, current.plane, 10, "#b7ff4e", "missile", current.plane.heading);
+          }
+        } else {
+          current.fireTimer = Math.min(current.fireTimer, fireDelay);
         }
 
         if (current.upgrade === "drone") {
-          while (current.droneTimer >= 0.2) {
-            current.droneTimer -= 0.2;
-            const droneSource = {
-              x: current.drone.x,
-              y: current.drone.y,
-            };
-            addProjectile(current, droneSource, 2, "#67e9ff", "drone-shot", undefined, current.drone.targetId);
+          if (current.enemies.length) {
+            while (current.droneTimer >= 0.2) {
+              current.droneTimer -= 0.2;
+              const droneSource = {
+                x: current.drone.x,
+                y: current.drone.y,
+              };
+              addProjectile(current, droneSource, 2, "#67e9ff", "drone-shot", undefined, current.drone.targetId);
+            }
+          } else {
+            current.droneTimer = Math.min(current.droneTimer, 0.2);
           }
         }
 
@@ -235,8 +248,11 @@ export default function NeonGalaxy({ onBack }) {
         const survivingProjectiles = [];
         const defeatedIds = new Set();
         current.projectiles.forEach((projectile) => {
-          const target = current.enemies.find((enemy) => enemy.id === projectile.targetId);
+          projectile.lifetime -= delta;
+          const target = findNearestEnemy(current.enemies, projectile, defeatedIds, projectile.targetId);
           if (!target) return;
+          if (projectile.lifetime <= 0) return;
+          projectile.targetId = target.id;
 
           const direction = { x: target.x - projectile.x, y: target.y - projectile.y };
           const targetAngle = Math.atan2(direction.y, direction.x);
