@@ -7,6 +7,7 @@ import {
   GalaxyDefs,
   Grunt,
   Joystick,
+  LightningStrike,
   Missile,
   PlaneSprite,
   Scout,
@@ -19,6 +20,14 @@ const CENTER = { x: WIDTH / 2, y: HEIGHT / 2 };
 const JOYSTICK = { x: CENTER.x, y: 630, radius: 47 };
 const MAX_JOYSTICK = 35;
 const STARTING_HP = 10;
+const LIGHTNING_RANGE = 120;
+const LIGHTNING_CHAIN_RANGE = 50;
+
+const WEAPON_CHOICES = [
+  { id: "rapid", title: "Raketa 2x", detail: "Har 0.5 sekundda" },
+  { id: "drone", title: "Dron", detail: "0.2s · zarar 2" },
+  { id: "lightning", title: "Lightning Strike", detail: "1s · 120px · 10/8/6" },
+];
 
 const STAR_FIELD = Array.from({ length: 82 }, (_, index) => ({
   x: (index * 73 + 19) % WIDTH,
@@ -37,9 +46,13 @@ const INITIAL_ENGINE = {
   spawnTimer: 0,
   fireTimer: 0,
   droneTimer: 0,
+  lightningTimer: 0,
+  lightningEffects: [],
   running: false,
   choiceShown: false,
-  upgrade: null,
+  secondChoiceShown: false,
+  choiceOptions: [],
+  upgrades: [],
   joystick: { x: 0, y: 0 },
   plane: { x: CENTER.x, y: CENTER.y, heading: -Math.PI / 2 },
   drone: { x: CENTER.x + 42, y: CENTER.y, angle: 0, targetId: null },
@@ -51,6 +64,9 @@ function freshEngine() {
     ...INITIAL_ENGINE,
     enemies: [],
     projectiles: [],
+    lightningEffects: [],
+    choiceOptions: [],
+    upgrades: [],
     joystick: { x: 0, y: 0 },
     plane: { x: CENTER.x, y: CENTER.y, heading: -Math.PI / 2 },
     drone: { x: CENTER.x + 42, y: CENTER.y, angle: 0, targetId: null },
@@ -87,13 +103,76 @@ function findNearestEnemy(enemies, source, excludedIds = new Set(), preferredTar
   return closestTarget;
 }
 
+function getRandomWeaponPair() {
+  const weapons = [...WEAPON_CHOICES];
+  for (let index = weapons.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1));
+    [weapons[index], weapons[randomIndex]] = [weapons[randomIndex], weapons[index]];
+  }
+  return weapons.slice(0, 2).map((weapon) => weapon.id);
+}
+
+function makeLightningPath(start, end) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const perpendicular = { x: -dy / length, y: dx / length };
+  const points = [start];
+
+  for (let step = 1; step < 6; step += 1) {
+    const progress = step / 6;
+    const offset = (Math.random() - 0.5) * Math.min(18, length * 0.28);
+    points.push({
+      x: start.x + dx * progress + perpendicular.x * offset,
+      y: start.y + dy * progress + perpendicular.y * offset,
+    });
+  }
+  points.push(end);
+  return points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(" ");
+}
+
+function strikeLightning(engine, defeatedIds) {
+  const candidates = engine.enemies.filter((enemy) => (
+    !defeatedIds.has(enemy.id) && distanceBetween(engine.plane, enemy) <= LIGHTNING_RANGE
+  ));
+  const firstTarget = findNearestEnemy(candidates, engine.plane);
+  if (!firstTarget) return false;
+
+  const segments = [];
+  const struckIds = new Set();
+  let previousTarget = engine.plane;
+  let target = firstTarget;
+
+  for (let chainIndex = 0; chainIndex < 3 && target; chainIndex += 1) {
+    if (chainIndex > 0 && distanceBetween(previousTarget, target) > LIGHTNING_CHAIN_RANGE) break;
+
+    segments.push(makeLightningPath(previousTarget, target));
+    target.hp -= 10 - chainIndex * 2;
+    struckIds.add(target.id);
+    if (target.hp <= 0) {
+      defeatedIds.add(target.id);
+      engine.score += target.type === "grunt" ? 15 : 10;
+    }
+
+    previousTarget = target;
+    if (chainIndex === 2) break;
+    target = findNearestEnemy(engine.enemies, previousTarget, new Set([...defeatedIds, ...struckIds]));
+  }
+
+  engine.lightningEffects.push({
+    id: engine.nextId++,
+    segments,
+    life: 0.2,
+  });
+  return true;
+}
+
 function spawnEnemy(engine) {
   const grunt = engine.elapsed >= 30 && Math.random() >= 0.7;
   const type = grunt ? "grunt" : "scout";
-  const side = Math.floor(Math.random() * 4);
-  const edgeOffset = 30;
-  const x = engine.plane.x + (side === 0 ? -edgeOffset : side === 1 ? WIDTH + edgeOffset : Math.random() * WIDTH - CENTER.x);
-  const y = engine.plane.y + (side === 2 ? -edgeOffset : side === 3 ? HEIGHT + edgeOffset : Math.random() * HEIGHT - CENTER.y);
+  const spawnAngle = Math.random() * Math.PI * 2;
+  const x = engine.plane.x + Math.cos(spawnAngle) * 250;
+  const y = engine.plane.y + Math.sin(spawnAngle) * 250;
   const maxHp = grunt ? 15 : 10;
 
   engine.enemies.push({
@@ -170,6 +249,10 @@ export default function NeonGalaxy({ onBack }) {
         current.spawnTimer += delta;
         current.fireTimer += delta;
         current.droneTimer += delta;
+        current.lightningTimer += delta;
+        current.lightningEffects = current.lightningEffects
+          .map((effect) => ({ ...effect, life: effect.life - delta }))
+          .filter((effect) => effect.life > 0);
 
         const joystickMagnitude = Math.hypot(current.joystick.x, current.joystick.y);
         if (joystickMagnitude > 0.05) {
@@ -180,7 +263,7 @@ export default function NeonGalaxy({ onBack }) {
         current.shift.x = ((CENTER.x - current.plane.x) % WIDTH + WIDTH) % WIDTH;
         current.shift.y = ((CENTER.y - current.plane.y) % HEIGHT + HEIGHT) % HEIGHT;
 
-        if (current.upgrade === "drone") {
+        if (current.upgrades.includes("drone")) {
           const droneTarget = findNearestEnemy(current.enemies, current.plane);
           const targetDirection = droneTarget
             ? { x: droneTarget.x - current.plane.x, y: droneTarget.y - current.plane.y }
@@ -209,7 +292,7 @@ export default function NeonGalaxy({ onBack }) {
           spawnEnemy(current);
         }
 
-        const fireDelay = current.upgrade === "rapid" ? 0.5 : 1;
+        const fireDelay = current.upgrades.includes("rapid") ? 0.5 : 1;
         if (current.enemies.length) {
           while (current.fireTimer >= fireDelay) {
             current.fireTimer -= fireDelay;
@@ -219,7 +302,7 @@ export default function NeonGalaxy({ onBack }) {
           current.fireTimer = Math.min(current.fireTimer, fireDelay);
         }
 
-        if (current.upgrade === "drone") {
+        if (current.upgrades.includes("drone")) {
           if (current.enemies.length) {
             while (current.droneTimer >= 0.2) {
               current.droneTimer -= 0.2;
@@ -244,6 +327,16 @@ export default function NeonGalaxy({ onBack }) {
 
         const survivingProjectiles = [];
         const defeatedIds = new Set();
+        if (current.upgrades.includes("lightning")) {
+          while (current.lightningTimer >= 1) {
+            if (!strikeLightning(current, defeatedIds)) {
+              current.lightningTimer = Math.min(current.lightningTimer, 1);
+              break;
+            }
+            current.lightningTimer -= 1;
+          }
+        }
+
         current.projectiles.forEach((projectile) => {
           projectile.lifetime -= delta;
           const target = findNearestEnemy(current.enemies, projectile, defeatedIds, projectile.targetId);
@@ -287,6 +380,14 @@ export default function NeonGalaxy({ onBack }) {
           setGameStatus("gameover");
         } else if (current.elapsed >= 30 && !current.choiceShown) {
           current.choiceShown = true;
+          current.choiceOptions = getRandomWeaponPair();
+          current.running = false;
+          setGameStatus("choice");
+        } else if (current.elapsed >= 60 && current.upgrades.length === 1 && !current.secondChoiceShown) {
+          current.secondChoiceShown = true;
+          current.choiceOptions = WEAPON_CHOICES
+            .map((weapon) => weapon.id)
+            .filter((weaponId) => !current.upgrades.includes(weaponId));
           current.running = false;
           setGameStatus("choice");
         }
@@ -299,6 +400,9 @@ export default function NeonGalaxy({ onBack }) {
           plane: { ...current.plane },
           drone: { ...current.drone },
           shift: { ...current.shift },
+          upgrades: [...current.upgrades],
+          choiceOptions: [...current.choiceOptions],
+          lightningEffects: [...current.lightningEffects],
         });
       }
 
@@ -321,14 +425,23 @@ export default function NeonGalaxy({ onBack }) {
 
   function chooseUpgrade(upgrade) {
     const current = engineRef.current;
-    current.upgrade = upgrade;
+    if (current.upgrades.includes(upgrade)) return;
+    current.upgrades.push(upgrade);
+    current.choiceOptions = [];
     current.running = true;
     current.fireTimer = 0;
     current.droneTimer = 0;
+    current.lightningTimer = 0;
     if (upgrade === "drone") {
       current.drone = { x: current.plane.x + 42, y: current.plane.y, angle: 0, targetId: null };
     }
-    setEngine({ ...current, enemies: [...current.enemies], projectiles: [...current.projectiles] });
+    setEngine({
+      ...current,
+      enemies: [...current.enemies],
+      projectiles: [...current.projectiles],
+      upgrades: [...current.upgrades],
+      choiceOptions: [...current.choiceOptions],
+    });
     setGameStatus("playing");
   }
 
@@ -407,6 +520,9 @@ export default function NeonGalaxy({ onBack }) {
           <GalaxyBackdrop width={WIDTH} height={HEIGHT} stars={STAR_FIELD} shift={engine.shift} />
 
           <g transform={`translate(${CENTER.x - engine.plane.x} ${CENTER.y - engine.plane.y})`}>
+            {engine.upgrades.includes("lightning") && (
+              <circle className="neon-lightning-range" cx={engine.plane.x} cy={engine.plane.y} r={LIGHTNING_RANGE} />
+            )}
             <g className="neon-projectiles">
               {engine.projectiles.map((projectile) => (
                 projectile.kind === "missile"
@@ -424,10 +540,14 @@ export default function NeonGalaxy({ onBack }) {
                 </g>
               ))}
 
-              {engine.upgrade === "drone" && (
+              {engine.upgrades.includes("drone") && (
                 <DroneSprite position={dronePosition} rotation={engine.drone.angle * (180 / Math.PI) + 90} />
               )}
             </g>
+
+            {engine.lightningEffects.map((effect) => (
+              <LightningStrike key={effect.id} effect={effect} />
+            ))}
           </g>
 
           <PlaneSprite position={CENTER} rotation={planeAngle} />
@@ -452,18 +572,22 @@ export default function NeonGalaxy({ onBack }) {
 
         {gameStatus === "choice" && (
           <div className="neon-overlay neon-choice-overlay">
-            <span className="neon-overlay-kicker">30 SEKUND · UPGRADE</span>
+            <span className="neon-overlay-kicker">
+              {engine.secondChoiceShown ? "60 SEKUND · 2-QUROL" : "30 SEKUND · 1-QUROL"}
+            </span>
             <h2>Yo‘lingizni tanlang</h2>
-            <p>Keyingi janglar uchun bitta kuchaytirishni tanlang.</p>
+            <p>{engine.secondChoiceShown ? "Qolgan qurollardan yana bittasini tanlang." : "Uch xil quroldan tasodifiy berilgan ikkitasidan birini tanlang."}</p>
             <div className="neon-choice-grid">
-              <button type="button" onClick={() => chooseUpgrade("rapid")}>
-                <UpgradeIcon type="rapid" />
-                <strong>Raketa 2x</strong><small>Har 0.5 sekundda</small>
-              </button>
-              <button type="button" onClick={() => chooseUpgrade("drone")}>
-                <UpgradeIcon type="drone" />
-                <strong>Dron</strong><small>0.2s · zarar 2</small>
-              </button>
+              {engine.choiceOptions.map((weaponId) => {
+                const weapon = WEAPON_CHOICES.find((item) => item.id === weaponId);
+                if (!weapon) return null;
+                return (
+                  <button key={weapon.id} type="button" onClick={() => chooseUpgrade(weapon.id)}>
+                    <UpgradeIcon type={weapon.id} />
+                    <strong>{weapon.title}</strong><small>{weapon.detail}</small>
+                  </button>
+                );
+              })}
             </div>
           </div>
         )}

@@ -87,6 +87,14 @@ export function DroneShot({ projectile }) {
   return <circle className="neon-drone-shot" cx={projectile.x} cy={projectile.y} r="4" />;
 }
 
+export function LightningStrike({ effect }) {
+  return (
+    <g className="neon-lightning-strike" opacity={effect.life / 0.2}>
+      {effect.segments.map((path, index) => <path key={index} d={path} />)}
+    </g>
+  );
+}
+
 export function PlaneSprite({ position, rotation }) {
   return (
     <g className="neon-plane" transform={`translate(${position.x} ${position.y}) rotate(${rotation})`}>
@@ -123,6 +131,10 @@ export function Joystick({ position }) {
 export function UpgradeIcon({ type }) {
   if (type === "rapid") {
     return <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m23 3-14 19h10l-2 15 14-20H21Z" /></svg>;
+  }
+
+  if (type === "lightning") {
+    return <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m22 3-13 19h9l-1 15 15-22h-10Z" /></svg>;
   }
 
   return <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="8" /><path d="M12 20H4m32 0h-8M20 12V4m0 32v-8" /></svg>;
