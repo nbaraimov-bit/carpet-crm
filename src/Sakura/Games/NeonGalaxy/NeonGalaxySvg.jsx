@@ -72,6 +72,17 @@ export function Grunt({ enemy }) {
   );
 }
 
+export function Defender({ enemy }) {
+  return (
+    <g className="neon-enemy neon-defender" transform={`translate(${enemy.x} ${enemy.y}) rotate(${enemy.angle}) scale(.62)`}>
+      <path d="M0-25 20-16 24 2 15 19 0 25-15 19-24 2-20-16Z" />
+      <path d="M0-16 12-10 15 2 8 12 0 16-8 12-15 2-12-10Z" className="neon-defender-shield" />
+      <path d="M-24-4h-8m64 0h8M-10 20l-4 8m24-8 4 8" className="neon-enemy-wing" />
+      <circle r="4" className="neon-enemy-eye" />
+    </g>
+  );
+}
+
 export function Missile({ projectile }) {
   const rotation = projectile.angle * (180 / Math.PI) + 90;
   return (
@@ -91,6 +102,15 @@ export function LightningStrike({ effect }) {
   return (
     <g className="neon-lightning-strike" opacity={effect.life / 0.2}>
       {effect.segments.map((path, index) => <path key={index} d={path} />)}
+    </g>
+  );
+}
+
+export function OrbitingSaw({ position }) {
+  return (
+    <g className="neon-orbit-saw" transform={`translate(${position.x} ${position.y}) rotate(${position.angle * (180 / Math.PI)})`}>
+      <path d="M0-17 5-6 15-11 9-2 18 4 7 6 9 17 0 9-9 17-7 6-18 4-9-2-15-11-5-6Z" />
+      <circle r="3.5" />
     </g>
   );
 }
@@ -135,6 +155,14 @@ export function UpgradeIcon({ type }) {
 
   if (type === "lightning") {
     return <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m22 3-13 19h9l-1 15 15-22h-10Z" /></svg>;
+  }
+
+  if (type === "burst") {
+    return <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m9 5 4 11-5 9 9-5 11 5-5-10 5-9-10 5Z" /><path d="m30 24 2 5-4 7 7-3 4 2-2-6 3-4-6 1Z" /></svg>;
+  }
+
+  if (type === "orbitSaw") {
+    return <svg viewBox="0 0 40 40" aria-hidden="true"><path d="m20 3 4 10 10-5-5 10 9 5-11 2 2 11-9-7-8 8 1-11-11-2 10-5-5-10 10 5Z" /><circle cx="20" cy="21" r="3" /></svg>;
   }
 
   return <svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="8" /><path d="M12 20H4m32 0h-8M20 12V4m0 32v-8" /></svg>;

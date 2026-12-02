@@ -9,9 +9,11 @@ import {
   Joystick,
   LightningStrike,
   Missile,
+  OrbitingSaw,
   PlaneSprite,
   Scout,
   UpgradeIcon,
+  Defender,
 } from "./NeonGalaxySvg";
 
 const WIDTH = 460;
@@ -20,13 +22,19 @@ const CENTER = { x: WIDTH / 2, y: HEIGHT / 2 };
 const JOYSTICK = { x: CENTER.x, y: 630, radius: 47 };
 const MAX_JOYSTICK = 35;
 const STARTING_HP = 10;
-const LIGHTNING_RANGE = 120;
+const LIGHTNING_RANGE = 150;
 const LIGHTNING_CHAIN_RANGE = 50;
+const LIGHTNING_INTERVAL = 1.3;
+const SAW_RADIUS = 100;
+const SAW_REVOLUTION = 4;
+const CHOICE_MILESTONES = [30, 60, 100, 150];
 
 const WEAPON_CHOICES = [
   { id: "rapid", title: "Raketa 2x", detail: "Har 0.5 sekundda" },
   { id: "drone", title: "Dron", detail: "0.2s · zarar 2" },
-  { id: "lightning", title: "Lightning Strike", detail: "1s · 120px · 10/8/6" },
+  { id: "lightning", title: "Lightning Strike", detail: "1.3s · 150px · 10/8/6" },
+  { id: "burst", title: "Burst", detail: "5s · 6 ta missile · 10 zarar" },
+  { id: "orbitSaw", title: "Orbiting Saw", detail: "100px · 3 ta · 4s aylanish" },
 ];
 
 const STAR_FIELD = Array.from({ length: 82 }, (_, index) => ({
@@ -47,10 +55,10 @@ const INITIAL_ENGINE = {
   fireTimer: 0,
   droneTimer: 0,
   lightningTimer: 0,
+  burstTimer: 0,
   lightningEffects: [],
   running: false,
-  choiceShown: false,
-  secondChoiceShown: false,
+  choiceMilestoneIndex: 0,
   choiceOptions: [],
   upgrades: [],
   joystick: { x: 0, y: 0 },
@@ -65,6 +73,8 @@ function freshEngine() {
     enemies: [],
     projectiles: [],
     lightningEffects: [],
+    burstTimer: 0,
+    choiceMilestoneIndex: 0,
     choiceOptions: [],
     upgrades: [],
     joystick: { x: 0, y: 0 },
@@ -103,13 +113,29 @@ function findNearestEnemy(enemies, source, excludedIds = new Set(), preferredTar
   return closestTarget;
 }
 
-function getRandomWeaponPair() {
-  const weapons = [...WEAPON_CHOICES];
+function getRandomWeaponOptions(ownedWeapons) {
+  const weapons = WEAPON_CHOICES.filter((weapon) => !ownedWeapons.includes(weapon.id));
   for (let index = weapons.length - 1; index > 0; index -= 1) {
     const randomIndex = Math.floor(Math.random() * (index + 1));
     [weapons[index], weapons[randomIndex]] = [weapons[randomIndex], weapons[index]];
   }
   return weapons.slice(0, 2).map((weapon) => weapon.id);
+}
+
+function scoreForEnemy(type) {
+  if (type === "defender") return 30;
+  return type === "grunt" ? 15 : 10;
+}
+
+function getSawPositions(plane, elapsed) {
+  return Array.from({ length: 3 }, (_, index) => {
+    const angle = (elapsed * Math.PI * 2) / SAW_REVOLUTION + (index * Math.PI * 2) / 3;
+    return {
+      x: plane.x + Math.cos(angle) * SAW_RADIUS,
+      y: plane.y + Math.sin(angle) * SAW_RADIUS,
+      angle: angle + Math.PI / 2,
+    };
+  });
 }
 
 function makeLightningPath(start, end) {
@@ -151,7 +177,7 @@ function strikeLightning(engine, defeatedIds) {
     struckIds.add(target.id);
     if (target.hp <= 0) {
       defeatedIds.add(target.id);
-      engine.score += target.type === "grunt" ? 15 : 10;
+      engine.score += scoreForEnemy(target.type);
     }
 
     previousTarget = target;
@@ -168,12 +194,19 @@ function strikeLightning(engine, defeatedIds) {
 }
 
 function spawnEnemy(engine) {
-  const grunt = engine.elapsed >= 30 && Math.random() >= 0.7;
-  const type = grunt ? "grunt" : "scout";
+  let type = "scout";
+  const typeRoll = Math.random();
+  if (engine.elapsed >= 60) {
+    type = typeRoll < 1 / 3 ? "scout" : typeRoll < 2 / 3 ? "grunt" : "defender";
+  } else if (engine.elapsed >= 50) {
+    type = typeRoll < 0.5 ? "scout" : "grunt";
+  } else if (engine.elapsed >= 30) {
+    type = typeRoll < 0.7 ? "scout" : "grunt";
+  }
   const spawnAngle = Math.random() * Math.PI * 2;
   const x = engine.plane.x + Math.cos(spawnAngle) * 250;
   const y = engine.plane.y + Math.sin(spawnAngle) * 250;
-  const maxHp = grunt ? 15 : 10;
+  const maxHp = type === "defender" ? 25 : type === "grunt" ? 15 : 10;
 
   engine.enemies.push({
     id: engine.nextId++,
@@ -182,7 +215,8 @@ function spawnEnemy(engine) {
     y,
     hp: maxHp,
     maxHp,
-    speed: grunt ? 30 : 42,
+    speed: type === "defender" ? 26 : type === "grunt" ? 30 : 42,
+    sawHitAt: {},
     angle: Math.atan2(engine.plane.y - y, engine.plane.x - x) * (180 / Math.PI) + 90,
   });
 }
@@ -250,6 +284,7 @@ export default function NeonGalaxy({ onBack }) {
         current.fireTimer += delta;
         current.droneTimer += delta;
         current.lightningTimer += delta;
+        current.burstTimer += delta;
         current.lightningEffects = current.lightningEffects
           .map((effect) => ({ ...effect, life: effect.life - delta }))
           .filter((effect) => effect.life > 0);
@@ -302,6 +337,30 @@ export default function NeonGalaxy({ onBack }) {
           current.fireTimer = Math.min(current.fireTimer, fireDelay);
         }
 
+        if (current.upgrades.includes("burst")) {
+          if (current.enemies.length) {
+            while (current.burstTimer >= 5) {
+              current.burstTimer -= 5;
+              const targets = [...current.enemies];
+              for (let index = targets.length - 1; index > 0; index -= 1) {
+                const randomIndex = Math.floor(Math.random() * (index + 1));
+                [targets[index], targets[randomIndex]] = [targets[randomIndex], targets[index]];
+              }
+              for (let missileIndex = 0; missileIndex < 6; missileIndex += 1) {
+                const target = targets[missileIndex % targets.length];
+                const launchAngle = (missileIndex * Math.PI * 2) / 6;
+                const source = {
+                  x: current.plane.x + Math.cos(launchAngle) * 9,
+                  y: current.plane.y + Math.sin(launchAngle) * 9,
+                };
+                addProjectile(current, source, 10, "#b7ff4e", "missile", undefined, target.id);
+              }
+            }
+          } else {
+            current.burstTimer = Math.min(current.burstTimer, 5);
+          }
+        }
+
         if (current.upgrades.includes("drone")) {
           if (current.enemies.length) {
             while (current.droneTimer >= 0.2) {
@@ -327,13 +386,32 @@ export default function NeonGalaxy({ onBack }) {
 
         const survivingProjectiles = [];
         const defeatedIds = new Set();
+        if (current.upgrades.includes("orbitSaw")) {
+          const sawPositions = getSawPositions(current.plane, current.elapsed);
+          current.enemies.forEach((enemy) => {
+            if (defeatedIds.has(enemy.id)) return;
+            sawPositions.forEach((saw, sawIndex) => {
+              if (defeatedIds.has(enemy.id)) return;
+              const hitRadius = enemy.type === "defender" ? 25 : 20;
+              const lastHitAt = enemy.sawHitAt[sawIndex] ?? -Infinity;
+              if (distanceBetween(enemy, saw) > hitRadius || current.elapsed - lastHitAt < 0.45) return;
+              enemy.sawHitAt[sawIndex] = current.elapsed;
+              enemy.hp -= 3;
+              if (enemy.hp <= 0) {
+                defeatedIds.add(enemy.id);
+                current.score += scoreForEnemy(enemy.type);
+              }
+            });
+          });
+        }
+
         if (current.upgrades.includes("lightning")) {
-          while (current.lightningTimer >= 1) {
+          while (current.lightningTimer >= LIGHTNING_INTERVAL) {
             if (!strikeLightning(current, defeatedIds)) {
-              current.lightningTimer = Math.min(current.lightningTimer, 1);
+              current.lightningTimer = Math.min(current.lightningTimer, LIGHTNING_INTERVAL);
               break;
             }
-            current.lightningTimer -= 1;
+            current.lightningTimer -= LIGHTNING_INTERVAL;
           }
         }
 
@@ -357,7 +435,7 @@ export default function NeonGalaxy({ onBack }) {
             target.hp -= projectile.damage;
             if (target.hp <= 0) {
               defeatedIds.add(target.id);
-              current.score += target.type === "grunt" ? 15 : 10;
+              current.score += scoreForEnemy(target.type);
             }
           } else {
             survivingProjectiles.push(projectile);
@@ -368,7 +446,7 @@ export default function NeonGalaxy({ onBack }) {
         current.enemies = current.enemies.filter((enemy) => {
           if (defeatedIds.has(enemy.id)) return false;
           if (distanceBetween(enemy, current.plane) < 28) {
-            current.hp -= 1;
+            current.hp -= enemy.type === "defender" ? 2 : 1;
             return false;
           }
           return true;
@@ -378,16 +456,9 @@ export default function NeonGalaxy({ onBack }) {
           current.hp = 0;
           current.running = false;
           setGameStatus("gameover");
-        } else if (current.elapsed >= 30 && !current.choiceShown) {
-          current.choiceShown = true;
-          current.choiceOptions = getRandomWeaponPair();
-          current.running = false;
-          setGameStatus("choice");
-        } else if (current.elapsed >= 60 && current.upgrades.length === 1 && !current.secondChoiceShown) {
-          current.secondChoiceShown = true;
-          current.choiceOptions = WEAPON_CHOICES
-            .map((weapon) => weapon.id)
-            .filter((weaponId) => !current.upgrades.includes(weaponId));
+        } else if (current.elapsed >= CHOICE_MILESTONES[current.choiceMilestoneIndex]) {
+          current.choiceMilestoneIndex += 1;
+          current.choiceOptions = getRandomWeaponOptions(current.upgrades);
           current.running = false;
           setGameStatus("choice");
         }
@@ -432,6 +503,7 @@ export default function NeonGalaxy({ onBack }) {
     current.fireTimer = 0;
     current.droneTimer = 0;
     current.lightningTimer = 0;
+    current.burstTimer = 0;
     if (upgrade === "drone") {
       current.drone = { x: current.plane.x + 42, y: current.plane.y, angle: 0, targetId: null };
     }
@@ -487,6 +559,8 @@ export default function NeonGalaxy({ onBack }) {
   const dronePosition = engine.drone;
   const phase = engine.elapsed < 10 ? "SEKTOR 01" : engine.elapsed < 20 ? "SEKTOR 02" : "SEKTOR 03";
   const hpPercent = `${Math.max(0, engine.hp) * 10}%`;
+  const choiceMilestone = CHOICE_MILESTONES[engine.choiceMilestoneIndex - 1] ?? 30;
+  const sawPositions = engine.upgrades.includes("orbitSaw") ? getSawPositions(engine.plane, engine.elapsed) : [];
 
   return (
     <main className="neon-galaxy-page">
@@ -523,6 +597,9 @@ export default function NeonGalaxy({ onBack }) {
             {engine.upgrades.includes("lightning") && (
               <circle className="neon-lightning-range" cx={engine.plane.x} cy={engine.plane.y} r={LIGHTNING_RANGE} />
             )}
+            {engine.upgrades.includes("orbitSaw") && (
+              <circle className="neon-saw-orbit" cx={engine.plane.x} cy={engine.plane.y} r={SAW_RADIUS} />
+            )}
             <g className="neon-projectiles">
               {engine.projectiles.map((projectile) => (
                 projectile.kind === "missile"
@@ -534,7 +611,7 @@ export default function NeonGalaxy({ onBack }) {
             <g className="neon-enemies">
               {engine.enemies.map((enemy) => (
                 <g key={enemy.id}>
-                  {enemy.type === "grunt" ? <Grunt enemy={enemy} /> : <Scout enemy={enemy} />}
+                  {enemy.type === "defender" ? <Defender enemy={enemy} /> : enemy.type === "grunt" ? <Grunt enemy={enemy} /> : <Scout enemy={enemy} />}
                   <rect className="neon-enemy-health-bg" x={enemy.x - 11} y={enemy.y + 16} width="22" height="2" rx="1" />
                   <rect className="neon-enemy-health" x={enemy.x - 11} y={enemy.y + 16} width={22 * (enemy.hp / enemy.maxHp)} height="2" rx="1" />
                 </g>
@@ -548,6 +625,8 @@ export default function NeonGalaxy({ onBack }) {
             {engine.lightningEffects.map((effect) => (
               <LightningStrike key={effect.id} effect={effect} />
             ))}
+
+            {sawPositions.map((position, index) => <OrbitingSaw key={index} position={position} />)}
           </g>
 
           <PlaneSprite position={CENTER} rotation={planeAngle} />
@@ -573,11 +652,11 @@ export default function NeonGalaxy({ onBack }) {
         {gameStatus === "choice" && (
           <div className="neon-overlay neon-choice-overlay">
             <span className="neon-overlay-kicker">
-              {engine.secondChoiceShown ? "60 SEKUND · 2-QUROL" : "30 SEKUND · 1-QUROL"}
+              {choiceMilestone} SEKUND · QUROL TANLOVI
             </span>
             <h2>Yo‘lingizni tanlang</h2>
-            <p>{engine.secondChoiceShown ? "Qolgan qurollardan yana bittasini tanlang." : "Uch xil quroldan tasodifiy berilgan ikkitasidan birini tanlang."}</p>
-            <div className="neon-choice-grid">
+            <p>Mavjud qurollardan tasodifiy berilgan variantlardan birini tanlang.</p>
+            <div className={`neon-choice-grid${engine.choiceOptions.length === 1 ? " neon-choice-grid--single" : ""}`}>
               {engine.choiceOptions.map((weaponId) => {
                 const weapon = WEAPON_CHOICES.find((item) => item.id === weaponId);
                 if (!weapon) return null;
