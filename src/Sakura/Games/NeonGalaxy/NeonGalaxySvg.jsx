@@ -22,31 +22,37 @@ export function GalaxyDefs() {
   );
 }
 
-export function GalaxyBackdrop({ width, height, stars }) {
+export function GalaxyBackdrop({ width, height, stars, shift }) {
+  const offsets = [-width, 0, width];
+
   return (
     <>
       <rect width={width} height={height} fill="url(#neon-space)" />
-      <ellipse cx={width * 0.51} cy={height * 0.44} rx={width * 0.56} ry={height * 0.45} fill="url(#neon-nebula)" />
-      <path className="neon-galaxy-ribbon" d={`M-90 ${height * 0.3}C${width * 0.18} ${height * 0.08} ${width * 0.55} ${height * 0.2} ${width + 40} 25M-120 ${height * 0.78}C${width * 0.24} ${height * 0.57} ${width * 0.62} ${height * 0.72} ${width + 40} ${height * 0.49}`} />
-      <g className="neon-stars">
-        {stars.map((star, index) => (
-          <circle
-            key={index}
-            cx={star.x}
-            cy={star.y}
-            r={star.r}
-            fill={index % 5 === 0 ? "#94fff0" : "#ffffff"}
-            opacity={star.opacity}
-          />
-        ))}
-      </g>
+      {offsets.flatMap((offsetX) => offsets.map((offsetY) => (
+        <g key={`${offsetX}-${offsetY}`} transform={`translate(${shift.x + offsetX} ${shift.y + offsetY})`}>
+          <ellipse cx={width * 0.51} cy={height * 0.44} rx={width * 0.56} ry={height * 0.45} fill="url(#neon-nebula)" />
+          <path className="neon-galaxy-ribbon" d={`M-90 ${height * 0.3}C${width * 0.18} ${height * 0.08} ${width * 0.55} ${height * 0.2} ${width + 40} 25M-120 ${height * 0.78}C${width * 0.24} ${height * 0.57} ${width * 0.62} ${height * 0.72} ${width + 40} ${height * 0.49}`} />
+          <g className="neon-stars">
+            {stars.map((star, index) => (
+              <circle
+                key={`${offsetX}-${offsetY}-${index}`}
+                cx={star.x}
+                cy={star.y}
+                r={star.r}
+                fill={index % 5 === 0 ? "#94fff0" : "#ffffff"}
+                opacity={star.opacity}
+              />
+            ))}
+          </g>
+        </g>
+      )))}
     </>
   );
 }
 
 export function Scout({ enemy }) {
   return (
-    <g className="neon-enemy neon-scout" transform={`translate(${enemy.x} ${enemy.y}) rotate(${enemy.angle})`}>
+    <g className="neon-enemy neon-scout" transform={`translate(${enemy.x} ${enemy.y}) rotate(${enemy.angle}) scale(.55)`}>
       <path d="M0-19 9-7 22 5 7 7 0 18-7 7-22 5-9-7Z" />
       <path d="M0-12 5-3 0 7-5-3Z" className="neon-enemy-core" />
       <path d="M-18 4-29 9M18 4l11 5" className="neon-enemy-wing" />
@@ -57,7 +63,7 @@ export function Scout({ enemy }) {
 
 export function Grunt({ enemy }) {
   return (
-    <g className="neon-enemy neon-grunt" transform={`translate(${enemy.x} ${enemy.y}) rotate(${enemy.angle})`}>
+    <g className="neon-enemy neon-grunt" transform={`translate(${enemy.x} ${enemy.y}) rotate(${enemy.angle}) scale(.55)`}>
       <path d="M0-23 13-13 21 8 10 17 0 12-10 17-21 8-13-13Z" />
       <path d="M-7-10h14l4 12H-11Z" className="neon-enemy-core" />
       <path d="M-16-2-28 10M16-2l12 10M-7 16l-6 10M7 16l6 10" className="neon-enemy-wing" />
@@ -69,7 +75,7 @@ export function Grunt({ enemy }) {
 export function Missile({ projectile }) {
   const rotation = projectile.angle * (180 / Math.PI) + 90;
   return (
-    <g className="neon-missile" transform={`translate(${projectile.x} ${projectile.y}) rotate(${rotation})`}>
+    <g className="neon-missile" transform={`translate(${projectile.x} ${projectile.y}) rotate(${rotation}) scale(.72)`}>
       <path d="M0-15C4-10 5-1 3 7L0 12-3 7C-5-1-4-10 0-15Z" className="neon-missile-body" />
       <path d="M-3 6-7 12 0 10 7 12 3 6Z" className="neon-missile-fin" />
       <path d="M-3 11Q0 22 3 11 0 15-3 11Z" className="neon-missile-flame" />

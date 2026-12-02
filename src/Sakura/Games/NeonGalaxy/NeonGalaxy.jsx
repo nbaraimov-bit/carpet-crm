@@ -16,7 +16,7 @@ import {
 const WIDTH = 460;
 const HEIGHT = 720;
 const CENTER = { x: WIDTH / 2, y: HEIGHT / 2 };
-const JOYSTICK = { x: 78, y: 630, radius: 47 };
+const JOYSTICK = { x: CENTER.x, y: 630, radius: 47 };
 const MAX_JOYSTICK = 35;
 const STARTING_HP = 10;
 
@@ -42,6 +42,8 @@ const INITIAL_ENGINE = {
   upgrade: null,
   joystick: { x: 0, y: 0 },
   plane: { x: CENTER.x, y: CENTER.y, heading: -Math.PI / 2 },
+  drone: { x: CENTER.x + 42, y: CENTER.y, angle: 0, targetId: null },
+  shift: { x: 0, y: 0 },
 };
 
 function freshEngine() {
@@ -51,6 +53,8 @@ function freshEngine() {
     projectiles: [],
     joystick: { x: 0, y: 0 },
     plane: { x: CENTER.x, y: CENTER.y, heading: -Math.PI / 2 },
+    drone: { x: CENTER.x + 42, y: CENTER.y, angle: 0, targetId: null },
+    shift: { x: 0, y: 0 },
   };
 }
 
@@ -87,18 +91,21 @@ function spawnEnemy(engine) {
   });
 }
 
-function addProjectile(engine, source, damage, color, kind, initialAngle) {
+function addProjectile(engine, source, damage, color, kind, initialAngle, preferredTargetId) {
   if (!engine.enemies.length) return;
 
-  let target = engine.enemies[0];
+  const preferredTarget = engine.enemies.find((enemy) => enemy.id === preferredTargetId);
+  let target = preferredTarget || engine.enemies[0];
   let closestDistance = distanceBetween(source, target);
-  engine.enemies.slice(1).forEach((enemy) => {
-    const enemyDistance = distanceBetween(source, enemy);
-    if (enemyDistance < closestDistance) {
-      target = enemy;
-      closestDistance = enemyDistance;
-    }
-  });
+  if (!preferredTarget) {
+    engine.enemies.slice(1).forEach((enemy) => {
+      const enemyDistance = distanceBetween(source, enemy);
+      if (enemyDistance < closestDistance) {
+        target = enemy;
+        closestDistance = enemyDistance;
+      }
+    });
+  }
 
   const direction = {
     x: target.x - source.x,
@@ -118,7 +125,7 @@ function addProjectile(engine, source, damage, color, kind, initialAngle) {
     speed: kind === "missile" ? 22 : 270,
     acceleration: kind === "missile" ? 250 : 0,
     maxSpeed: kind === "missile" ? 285 : 270,
-    turnRate: kind === "missile" ? 4.8 : 0,
+    turnRate: kind === "missile" ? 2.8 : 0,
     directionX: direction.x / length,
     directionY: direction.y / length,
   });
@@ -165,6 +172,34 @@ export default function NeonGalaxy({ onBack }) {
           current.plane.y = clamp(current.plane.y + current.joystick.y * 155 * delta, 32, HEIGHT - 32);
           current.plane.heading = Math.atan2(current.joystick.y, current.joystick.x);
         }
+        current.shift.x = (current.shift.x + current.joystick.x * delta * 78 + WIDTH) % WIDTH;
+        current.shift.y = (current.shift.y + current.joystick.y * delta * 78 + HEIGHT) % HEIGHT;
+
+        if (current.upgrade === "drone") {
+          let droneTarget = null;
+          let closestTargetDistance = Infinity;
+          current.enemies.forEach((enemy) => {
+            const enemyDistance = distanceBetween(current.plane, enemy);
+            if (enemyDistance < closestTargetDistance) {
+              droneTarget = enemy;
+              closestTargetDistance = enemyDistance;
+            }
+          });
+
+          const destination = droneTarget
+            ? { x: droneTarget.x, y: droneTarget.y }
+            : { x: current.plane.x + 42, y: current.plane.y };
+          const droneDirection = {
+            x: destination.x - current.drone.x,
+            y: destination.y - current.drone.y,
+          };
+          const droneDistance = Math.hypot(droneDirection.x, droneDirection.y) || 1;
+          const droneStep = Math.min(droneDistance, 180 * delta);
+          current.drone.x += (droneDirection.x / droneDistance) * droneStep;
+          current.drone.y += (droneDirection.y / droneDistance) * droneStep;
+          current.drone.angle = Math.atan2(droneDirection.y, droneDirection.x);
+          current.drone.targetId = droneTarget?.id ?? null;
+        }
 
         const spawnDelay = current.elapsed < 10 ? 1 : current.elapsed < 20 ? 0.8 : current.elapsed < 30 ? 0.7 : 0.5;
         while (current.spawnTimer >= spawnDelay) {
@@ -181,12 +216,11 @@ export default function NeonGalaxy({ onBack }) {
         if (current.upgrade === "drone") {
           while (current.droneTimer >= 0.2) {
             current.droneTimer -= 0.2;
-            const droneAngle = current.elapsed * 2.8;
             const droneSource = {
-              x: current.plane.x + Math.cos(droneAngle) * 48,
-              y: current.plane.y + Math.sin(droneAngle) * 48,
+              x: current.drone.x,
+              y: current.drone.y,
             };
-            addProjectile(current, droneSource, 2, "#67e9ff", "drone-shot");
+            addProjectile(current, droneSource, 2, "#67e9ff", "drone-shot", undefined, current.drone.targetId);
           }
         }
 
@@ -250,6 +284,8 @@ export default function NeonGalaxy({ onBack }) {
           projectiles: [...current.projectiles],
           joystick: { ...current.joystick },
           plane: { ...current.plane },
+          drone: { ...current.drone },
+          shift: { ...current.shift },
         });
       }
 
@@ -276,6 +312,9 @@ export default function NeonGalaxy({ onBack }) {
     current.running = true;
     current.fireTimer = 0;
     current.droneTimer = 0;
+    if (upgrade === "drone") {
+      current.drone = { x: current.plane.x + 42, y: current.plane.y, angle: 0, targetId: null };
+    }
     setEngine({ ...current, enemies: [...current.enemies], projectiles: [...current.projectiles] });
     setGameStatus("playing");
   }
@@ -319,11 +358,7 @@ export default function NeonGalaxy({ onBack }) {
   }
 
   const planeAngle = engine.plane.heading * (180 / Math.PI) + 90;
-  const droneAngle = engine.elapsed * 2.8;
-  const dronePosition = {
-    x: engine.plane.x + Math.cos(droneAngle) * 48,
-    y: engine.plane.y + Math.sin(droneAngle) * 48,
-  };
+  const dronePosition = engine.drone;
   const phase = engine.elapsed < 10 ? "SEKTOR 01" : engine.elapsed < 20 ? "SEKTOR 02" : "SEKTOR 03";
   const hpPercent = `${Math.max(0, engine.hp) * 10}%`;
 
@@ -355,7 +390,7 @@ export default function NeonGalaxy({ onBack }) {
           onPointerCancel={stopJoystick}
         >
           <GalaxyDefs />
-          <GalaxyBackdrop width={WIDTH} height={HEIGHT} stars={STAR_FIELD} />
+          <GalaxyBackdrop width={WIDTH} height={HEIGHT} stars={STAR_FIELD} shift={engine.shift} />
 
           <g className="neon-projectiles">
             {engine.projectiles.map((projectile) => (
@@ -369,14 +404,14 @@ export default function NeonGalaxy({ onBack }) {
             {engine.enemies.map((enemy) => (
               <g key={enemy.id}>
                 {enemy.type === "grunt" ? <Grunt enemy={enemy} /> : <Scout enemy={enemy} />}
-                <rect className="neon-enemy-health-bg" x={enemy.x - 16} y={enemy.y + 24} width="32" height="3" rx="1.5" />
-                <rect className="neon-enemy-health" x={enemy.x - 16} y={enemy.y + 24} width={32 * (enemy.hp / enemy.maxHp)} height="3" rx="1.5" />
+                <rect className="neon-enemy-health-bg" x={enemy.x - 11} y={enemy.y + 16} width="22" height="2" rx="1" />
+                <rect className="neon-enemy-health" x={enemy.x - 11} y={enemy.y + 16} width={22 * (enemy.hp / enemy.maxHp)} height="2" rx="1" />
               </g>
             ))}
           </g>
 
           {engine.upgrade === "drone" && (
-            <DroneSprite position={dronePosition} rotation={droneAngle * (180 / Math.PI) + 90} />
+            <DroneSprite position={dronePosition} rotation={engine.drone.angle * (180 / Math.PI) + 90} />
           )}
 
           <PlaneSprite position={engine.plane} rotation={planeAngle} />
