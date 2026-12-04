@@ -14,6 +14,8 @@ const LIGHTNING_CHAIN_RANGE = 50;
 const LIGHTNING_INTERVAL = 1.3;
 const SAW_RADIUS = 100;
 const SAW_REVOLUTION = 4;
+const SAW_SELF_REVOLUTION = 1.2;
+const SAW_RENDER_SCALE = 0.3;
 const CHOICE_MILESTONES = [30, 60, 100, 150];
 const MAX_ENEMIES = 120;
 const ENEMY_CULL_DISTANCE = 1100;
@@ -289,13 +291,14 @@ export default function NeonGalaxy({ onBack }) {
           nodes.saws = svg.querySelectorAll(".neon-orbit-saw");
         }
         const baseAngle = (current.elapsed * Math.PI * 2) / SAW_REVOLUTION;
+        const ownRotation = (current.elapsed * Math.PI * 2) / SAW_SELF_REVOLUTION;
         for (let index = 0; index < nodes.saws.length; index += 1) {
           const angle = baseAngle + (index * Math.PI * 2) / 3;
           const x = current.plane.x + Math.cos(angle) * SAW_RADIUS;
           const y = current.plane.y + Math.sin(angle) * SAW_RADIUS;
           nodes.saws[index].setAttribute(
             "transform",
-            `translate(${x} ${y}) rotate(${((angle + Math.PI / 2) * 180) / Math.PI})`,
+          `translate(${x} ${y}) rotate(${((angle + Math.PI / 2 + ownRotation) * 180) / Math.PI}) scale(${SAW_RENDER_SCALE})`,
           );
         }
       } else {
