@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import "./NeonGalaxy.css";
-import { UpgradeIcon } from "./NeonGalaxySvg";
+import { DroneSprite, GalaxyDefs, OrbitingSaw, UpgradeIcon } from "./NeonGalaxySvg";
 import { drawNeonGalaxy } from "./NeonGalaxyCanvas";
 
 const WIDTH = 460;
 const HEIGHT = 720;
 const CENTER = { x: WIDTH / 2, y: HEIGHT / 2 };
 const JOYSTICK = { x: CENTER.x, y: 630, radius: 47 };
+const VECTOR_ORIGIN = { x: 0, y: 0, angle: 0 };
 const STARTING_HP = 10;
 const LIGHTNING_RANGE = 150;
 const LIGHTNING_CHAIN_RANGE = 50;
@@ -244,6 +245,7 @@ function createHudSnapshot(engine) {
     score: engine.score,
     choiceMilestoneIndex: engine.choiceMilestoneIndex,
     choiceOptions: [...engine.choiceOptions],
+    upgrades: [...engine.upgrades],
   };
 }
 
@@ -252,6 +254,9 @@ export default function NeonGalaxy({ onBack }) {
   const [gameStatus, setGameStatus] = useState("ready");
   const activePointerId = useRef(null);
   const canvasRef = useRef(null);
+  const vectorWorldRef = useRef(null);
+  const vectorOverlayRef = useRef(null);
+  const vectorNodesRef = useRef({ drone: null, saws: null });
   const engineRef = useRef(freshEngine());
   const requestFrameRef = useRef(() => {});
 
@@ -260,6 +265,43 @@ export default function NeonGalaxy({ onBack }) {
     let alive = true;
     let previousTime = performance.now();
     let hudAccumulator = HUD_UPDATE_INTERVAL;
+
+    const updateVectorLayer = (current) => {
+      const svg = vectorOverlayRef.current;
+      const world = vectorWorldRef.current;
+      if (!svg || !world) return;
+
+      world.setAttribute("transform", `translate(${CENTER.x - current.plane.x} ${CENTER.y - current.plane.y})`);
+
+      const nodes = vectorNodesRef.current;
+      if (current.upgrades.includes("drone")) {
+        if (!nodes.drone?.isConnected) nodes.drone = svg.querySelector(".neon-drone");
+        nodes.drone?.setAttribute(
+          "transform",
+          `translate(${current.drone.x} ${current.drone.y}) rotate(${(current.drone.angle * 180) / Math.PI + 90})`,
+        );
+      } else {
+        nodes.drone = null;
+      }
+
+      if (current.upgrades.includes("orbitSaw")) {
+        if (!nodes.saws?.length || !nodes.saws[0]?.isConnected) {
+          nodes.saws = svg.querySelectorAll(".neon-orbit-saw");
+        }
+        const baseAngle = (current.elapsed * Math.PI * 2) / SAW_REVOLUTION;
+        for (let index = 0; index < nodes.saws.length; index += 1) {
+          const angle = baseAngle + (index * Math.PI * 2) / 3;
+          const x = current.plane.x + Math.cos(angle) * SAW_RADIUS;
+          const y = current.plane.y + Math.sin(angle) * SAW_RADIUS;
+          nodes.saws[index].setAttribute(
+            "transform",
+            `translate(${x} ${y}) rotate(${((angle + Math.PI / 2) * 180) / Math.PI})`,
+          );
+        }
+      } else {
+        nodes.saws = null;
+      }
+    };
 
     const runFrame = (time) => {
       animationFrame = null;
@@ -495,6 +537,7 @@ export default function NeonGalaxy({ onBack }) {
 
       if (publishHud) setHud(createHudSnapshot(current));
       drawNeonGalaxy(canvasRef.current, current);
+      updateVectorLayer(current);
       if (current.running) requestNextFrame();
     };
 
@@ -605,6 +648,26 @@ export default function NeonGalaxy({ onBack }) {
           onPointerCancel={stopJoystick}
           onLostPointerCapture={stopJoystick}
         />
+        <svg
+          ref={vectorOverlayRef}
+          className="neon-vector-overlay"
+          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          aria-hidden="true"
+        >
+          <GalaxyDefs />
+          <g ref={vectorWorldRef}>
+            {hud.upgrades.includes("drone") && (
+              <DroneSprite position={VECTOR_ORIGIN} rotation={0} />
+            )}
+            {hud.upgrades.includes("orbitSaw") && (
+              <>
+                <OrbitingSaw position={VECTOR_ORIGIN} />
+                <OrbitingSaw position={VECTOR_ORIGIN} />
+                <OrbitingSaw position={VECTOR_ORIGIN} />
+              </>
+            )}
+          </g>
+        </svg>
 
         {gameStatus === "ready" && (
           <div className="neon-overlay">

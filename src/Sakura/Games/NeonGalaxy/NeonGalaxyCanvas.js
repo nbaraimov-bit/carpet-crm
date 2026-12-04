@@ -6,7 +6,6 @@ const JOYSTICK_X = CENTER_X;
 const JOYSTICK_Y = 630;
 const JOYSTICK_RADIUS = 47;
 const SAW_RADIUS = 100;
-const SAW_REVOLUTION = 4;
 const MAX_DPR = 1.25;
 
 const STARS = Array.from({ length: 82 }, (_, index) => ({
@@ -30,8 +29,6 @@ const SHAPES = {
   planeCore: new Path2D("M0-11 5 6 0 3-5 6Z"),
   missile: new Path2D("M0-15C4-10 5-1 3 7L0 12-3 7C-5-1-4-10 0-15Z"),
   missileFins: new Path2D("M-3 6-7 12 0 10 7 12 3 6Z"),
-  saw: new Path2D("M0-17 5-6 15-11 9-2 18 4 7 6 9 17 0 9-9 17-7 6-18 4-9-2-15-11-5-6Z"),
-  drone: new Path2D("M0-11 7 8 0 5-7 8Z"),
 };
 
 const surfaceCache = new WeakMap();
@@ -180,42 +177,6 @@ function drawPlane(context, engine) {
   context.restore();
 }
 
-function drawDrone(context, engine, x, y) {
-  const rotation = engine.drone.angle + Math.PI / 2;
-  context.save();
-  context.translate(x, y);
-  context.rotate(rotation);
-  context.beginPath();
-  context.arc(0, 0, 15, 0, Math.PI * 2);
-  context.fillStyle = "#102b4b";
-  context.fill();
-  context.strokeStyle = "#50e6f5";
-  context.lineWidth = 1.5;
-  context.stroke();
-  context.fillStyle = "#48dff5";
-  context.fill(SHAPES.drone);
-  context.beginPath();
-  context.moveTo(-20, 0);
-  context.lineTo(-14, 0);
-  context.moveTo(14, 0);
-  context.lineTo(20, 0);
-  context.strokeStyle = "#91f7ff";
-  context.stroke();
-  context.restore();
-}
-
-function drawSaw(context, x, y, angle) {
-  context.save();
-  context.translate(x, y);
-  context.rotate(angle);
-  strokeGlow(context, SHAPES.saw, "#d8faff", "#5cf4ed");
-  context.beginPath();
-  context.arc(0, 0, 3.5, 0, Math.PI * 2);
-  context.fillStyle = "#132e4d";
-  context.fill();
-  context.restore();
-}
-
 function drawLightning(context, engine) {
   const cameraX = CENTER_X - engine.plane.x;
   const cameraY = CENTER_Y - engine.plane.y;
@@ -324,27 +285,6 @@ function drawScene(context, engine, gradients) {
     const screenY = CENTER_Y + enemy.y - engine.plane.y;
     if (screenX < -50 || screenX > VIEW_WIDTH + 50 || screenY < -50 || screenY > VIEW_HEIGHT + 50) continue;
     drawEnemy(context, enemy, screenX, screenY);
-  }
-
-  if (engine.upgrades.includes("drone")) {
-    drawDrone(
-      context,
-      engine,
-      CENTER_X + engine.drone.x - engine.plane.x,
-      CENTER_Y + engine.drone.y - engine.plane.y,
-    );
-  }
-
-  if (engine.upgrades.includes("orbitSaw")) {
-    for (let index = 0; index < 3; index += 1) {
-      const angle = (engine.elapsed * Math.PI * 2) / SAW_REVOLUTION + (index * Math.PI * 2) / 3;
-      drawSaw(
-        context,
-        CENTER_X + Math.cos(angle) * SAW_RADIUS,
-        CENTER_Y + Math.sin(angle) * SAW_RADIUS,
-        angle + Math.PI / 2,
-      );
-    }
   }
 
   drawLightning(context, engine);
