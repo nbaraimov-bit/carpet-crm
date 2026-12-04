@@ -108,9 +108,74 @@ export function LightningStrike({ effect }) {
 
 export function OrbitingSaw({ position }) {
   return (
-    <g className="neon-orbit-saw" transform={`translate(${position.x} ${position.y}) rotate(${position.angle * (180 / Math.PI)})`}>
-      <path d="M0-17 5-6 15-11 9-2 18 4 7 6 9 17 0 9-9 17-7 6-18 4-9-2-15-11-5-6Z" />
-      <circle r="3.5" />
+    <g
+      className="neon-orbit-saw"
+      transform={`translate(${position.x} ${position.y}) rotate(${position.angle * (180 / Math.PI)})`}
+    >
+      {/* Three curved cutting blades */}
+      <g>
+        <g id="orbit-saw-blade">
+          <path
+            d="
+              M-8 -9
+              C-19 -20 -21 -35 -14 -48
+              C-8 -59 2 -62 13 -63
+              C2 -52 -3 -40 -1 -30
+              C1 -20 10 -14 18 -10
+              L9 5
+              C2 1 -3 -3 -8 -9Z
+            "
+            fill="#5140B8"
+            stroke="#75FFF0"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+
+          {/* Metallic cutting edge */}
+          <path
+            d="M-11 -13 C-17 -26 -13 -39 -5 -49"
+            fill="none"
+            stroke="#E1FFFF"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+
+          {/* Blade detail */}
+          <path
+            d="M-8 -9 L-1 -30 L8 -14"
+            fill="#A9FFFF"
+            opacity="0.35"
+          />
+        </g>
+
+        {/* Other two blades */}
+        <use
+          href="#orbit-saw-blade"
+          transform="rotate(120)"
+        />
+        <use
+          href="#orbit-saw-blade"
+          transform="rotate(240)"
+        />
+      </g>
+
+      {/* Central mechanism */}
+      <circle
+        r="15"
+        fill="#171B49"
+        stroke="#72F8F1"
+        strokeWidth="3"
+      />
+
+      <circle
+        r="10"
+        fill="#4935A5"
+        stroke="#B7A5FF"
+        strokeWidth="2"
+      />
+
+      <circle r="5" fill="#75FFFF" />
+      <circle r="2" fill="#FFFFFF" />
     </g>
   );
 }
@@ -128,10 +193,87 @@ export function PlaneSprite({ position, rotation }) {
 
 export function DroneSprite({ position, rotation }) {
   return (
-    <g className="neon-drone" transform={`translate(${position.x} ${position.y}) rotate(${rotation})`}>
-      <circle r="15" />
-      <path d="M0-11 7 8 0 5-7 8Z" />
-      <path d="M-14 0h-6M14 0h6" />
+    <g
+      className="neon-drone"
+      transform={`translate(${position.x} ${position.y}) rotate(${rotation})`}
+    >
+      <g transform="translate(-16 -16) scale(0.25)">
+
+        {/* Four rotor arms */}
+        <g
+          stroke="#A56AFF"
+          strokeWidth="5"
+          strokeLinecap="round"
+        >
+          <path d="M45 45 L28 28 M83 45 L100 28 M45 83 L28 100 M83 83 L100 100" />
+        </g>
+
+        {/* Propeller rings */}
+        <g stroke="#37EFFF" strokeWidth="2.5">
+          <circle cx="23" cy="23" r="17" />
+          <circle cx="105" cy="23" r="17" />
+          <circle cx="23" cy="105" r="17" />
+          <circle cx="105" cy="105" r="17" />
+        </g>
+
+        {/* Propeller blades */}
+        <g fill="#7954F5" stroke="#C5A5FF" strokeWidth="1">
+          <path d="M23 10 L27 20 L19 20 Z M23 36 L19 26 L27 26 Z M10 23 L20 19 L20 27 Z M36 23 L26 27 L26 19 Z" />
+          <path d="M105 10 L109 20 L101 20 Z M105 36 L101 26 L109 26 Z M92 23 L102 19 L102 27 Z M118 23 L108 27 L108 19 Z" />
+          <path d="M23 92 L27 102 L19 102 Z M23 118 L19 108 L27 108 Z M10 105 L20 101 L20 109 Z M36 105 L26 109 L26 101 Z" />
+          <path d="M105 92 L109 102 L101 102 Z M105 118 L101 108 L109 108 Z M92 105 L102 101 L102 109 Z M118 105 L108 109 L108 101 Z" />
+        </g>
+
+        {/* Main body */}
+        <path
+          d="M64 35 L91 64 L64 93 L37 64 Z"
+          fill="#C8A5FF"
+          stroke="#E3C8FF"
+          strokeWidth="2.5"
+        />
+
+        {/* Body armor */}
+        <path
+          d="M64 43 L82 64 L64 85 L46 64 Z"
+          fill="#28145B"
+          stroke="#A56AFF"
+          strokeWidth="2"
+        />
+
+        {/* Central core */}
+        <circle
+          cx="64"
+          cy="64"
+          r="12"
+          fill="#168CFF"
+          stroke="#8FFFFF"
+          strokeWidth="2"
+        />
+
+        <circle cx="64" cy="64" r="4" fill="#FFFFFF" />
+
+        {/* Front direction marker */}
+        <path
+          d="M64 35 L57 46 L71 46 Z"
+          fill="#42FFFF"
+        />
+
+        {/* Rotor centers */}
+        <g fill="#25145D" stroke="#52F5FF" strokeWidth="2">
+          <circle cx="23" cy="23" r="5" />
+          <circle cx="105" cy="23" r="5" />
+          <circle cx="23" cy="105" r="5" />
+          <circle cx="105" cy="105" r="5" />
+        </g>
+
+        <g fill="#FFFFFF">
+          <circle cx="23" cy="23" r="2" />
+          <circle cx="105" cy="23" r="2" />
+          <circle cx="23" cy="105" r="2" />
+          <circle cx="105" cy="105" r="2" />
+        </g>
+
+      </g>
     </g>
   );
 }
