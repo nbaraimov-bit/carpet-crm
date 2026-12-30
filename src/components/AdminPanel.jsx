@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { collection, doc, onSnapshot, runTransaction } from "firebase/firestore";
+import { collection, doc, onSnapshot, runTransaction, serverTimestamp, updateDoc } from "firebase/firestore";
 import { db } from "../firebase";
 import { BackIcon } from "../Sakura/MainIcons/SvgIcons";
 
@@ -26,7 +26,9 @@ export default function AdminPanel({ setRole }) {
     setError("");
     try {
       const requestRef = doc(db, "workerRequests", requestId);
-      if (action === "approve") {
+      if (action === "resetPassword") {
+        await updateDoc(requestRef, { passwordResetAt: serverTimestamp() });
+      } else if (action === "approve") {
         const workerRef = doc(collection(db, "workers"));
         await runTransaction(db, async (transaction) => {
           const requestSnapshot = await transaction.get(requestRef);
@@ -57,6 +59,7 @@ export default function AdminPanel({ setRole }) {
   };
 
   const requests = workerRequests.filter((request) => request.status === "pending");
+  const approvedRequests = workerRequests.filter((request) => request.status === "approved");
 
   return (
     <main className="admin-approval-page role-management-page">
@@ -91,6 +94,24 @@ export default function AdminPanel({ setRole }) {
           </div>
         </article>
       ))}
+      {approvedRequests.length > 0 && (
+        <section className="admin-approved-workers">
+          <h2>Parolni qayta yuborish</h2>
+          {approvedRequests.map((request) => (
+            <article key={`approved-${request.firebaseId}`} className="admin-approval-card">
+              <p><strong>{request.name}</strong> · {request.phone}</p>
+              <button
+                type="button"
+                className="admin-request-approve"
+                disabled={Boolean(processingId)}
+                onClick={() => runRequestAction(request, "resetPassword")}
+              >
+                {processingId === request.firebaseId ? "Yuborilmoqda…" : "Yangi vaqtinchalik parol yuborish"}
+              </button>
+            </article>
+          ))}
+        </section>
+      )}
     </main>
   );
 }

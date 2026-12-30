@@ -1,0 +1,121 @@
+.profile-page {
+  --profile-pink: #ee70ce;
+  --profile-bright: #ffa2e8;
+  --profile-ink: #fbf5ff;
+  --profile-muted: #c9bdd4;
+  width: min(100%, 560px);
+  min-height: calc(100dvh - 94px);
+  margin: 0 auto;
+  padding: 16px 17px 28px;
+  color: var(--profile-ink);
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(231, 84, 193, .2), transparent 35%),
+    radial-gradient(ellipse at 92% 100%, rgba(101, 63, 150, .33), transparent 36%),
+    linear-gradient(155deg, #1a1027 0%, #24152f 52%, #160e24 100%);
+  border: 1px solid rgba(247, 167, 231, .3);
+  border-radius: 26px;
+  box-shadow: 0 18px 46px rgba(10, 4, 18, .3);
+  overflow: hidden;
+  position: relative;
+}
+
+.profile-topbar { display: flex; align-items: center; justify-content: space-between; height: 42px; position: relative; z-index: 2; }
+.profile-topbar-title { display: flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 750; }
+.profile-topbar-title span { font-size: 34px; line-height: 20px; font-weight: 400; color: #f8dff4; }
+.profile-settings-button,
+.profile-edit-button,
+.profile-camera-button {
+  border: 1px solid rgba(255, 173, 235, .24);
+  color: #ffe4fa;
+  background: rgba(128, 53, 121, .55);
+  box-shadow: 0 5px 18px rgba(13, 5, 22, .2);
+  cursor: pointer;
+}
+.profile-settings-button { width: 42px; height: 42px; border-radius: 14px; font-size: 24px; }
+
+.profile-hero {
+  height: 154px;
+  margin: 5px -17px 0;
+  display: grid;
+  place-items: center;
+  position: relative;
+  background:
+    radial-gradient(ellipse at 50% 100%, rgba(243, 117, 212, .35), transparent 44%),
+    linear-gradient(135deg, rgba(115, 48, 111, .5), rgba(40, 23, 57, .08));
+  border-bottom: 1px solid rgba(252, 169, 232, .16);
+}
+.profile-hero::before,
+.profile-hero::after { content: "✿"; position: absolute; color: #f58bd5; text-shadow: 0 0 19px rgba(255, 130, 216, .8); opacity: .8; }
+.profile-hero::before { left: 11%; top: 24px; font-size: 33px; transform: rotate(-17deg); }
+.profile-hero::after { right: 12%; top: 33px; font-size: 24px; transform: rotate(21deg); }
+.profile-hero-petals { position: absolute; right: 9%; top: 8px; color: #f391d9; opacity: .72; font-size: 17px; }
+.profile-avatar {
+  width: 126px;
+  height: 126px;
+  display: grid;
+  place-items: center;
+  border: 4px solid #e96bc9;
+  border-radius: 50%;
+  color: #fff2fd;
+  background: radial-gradient(circle at 35% 24%, #9563a2, #392446 70%);
+  box-shadow: 0 0 0 5px rgba(255, 147, 223, .12), 0 0 30px rgba(236, 93, 197, .37);
+  font-size: 35px;
+  font-weight: 800;
+}
+.profile-camera-button { position: absolute; left: calc(50% + 39px); bottom: 11px; width: 42px; height: 42px; border-radius: 15px; font-size: 20px; }
+
+.profile-identity { position: relative; padding: 11px 2px 15px; }
+.profile-name-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.profile-name-line h1 { margin: 0; font-size: clamp(23px, 6vw, 30px); line-height: 1.2; letter-spacing: -.4px; }
+.profile-edit-button { width: 42px; height: 42px; border-radius: 13px; font-size: 23px; }
+.profile-role { margin: 7px 0 5px; color: #e1d4e7; font-size: 15px; }
+.profile-active { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: #79eb9b; font-weight: 700; }
+.profile-active span { width: 10px; height: 10px; border-radius: 50%; background: #55d982; box-shadow: 0 0 12px rgba(85, 217, 130, .7); }
+.profile-identity blockquote { margin: 9px 0 12px; padding: 13px 15px; border: 1px solid rgba(255, 220, 250, .1); border-radius: 17px; color: #e8ddec; background: rgba(255, 255, 255, .055); font-weight: 600; line-height: 1.5; }
+.profile-phone-row { display: flex; justify-content: space-between; gap: 12px; padding: 0 4px; color: var(--profile-muted); font-size: 14px; }
+.profile-phone-row strong { color: #fff4fd; font-weight: 650; }
+.profile-logout-button { margin: 13px 0 0 4px; padding: 7px 12px; border: 1px solid rgba(255,255,255,.15); border-radius: 10px; color: #e5cfdf; background: transparent; font-size: 12px; cursor: pointer; }
+
+.profile-sample-card { position: relative; margin-top: 14px; border: 1px solid rgba(239, 173, 231, .14); border-radius: 19px; background: linear-gradient(140deg, rgba(255,255,255,.075), rgba(255,255,255,.035)); box-shadow: 0 10px 26px rgba(8, 4, 15, .15); }
+.profile-earnings-card { display: flex; align-items: flex-start; gap: 13px; padding: 17px 15px 15px; }
+.profile-card-icon { flex: 0 0 45px; font-size: 31px; line-height: 1.2; }
+.profile-card-main { min-width: 0; flex: 1; }
+.profile-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 17px; font-weight: 750; }
+.profile-growth { flex: 0 0 auto; padding: 6px 9px; border-radius: 999px; color: #7cf0a0; background: rgba(39, 145, 89, .22); font-size: 12px; }
+.profile-earnings-value { display: block; margin-top: 7px; color: #77ee9a; font-size: clamp(24px, 6vw, 30px); line-height: 1.2; }
+.profile-card-main p { margin: 10px 0 0; color: var(--profile-muted); font-size: 14px; }
+.profile-sample-tag { position: absolute; right: 14px; bottom: 12px; color: #d4a9ce; font-size: 10px; text-transform: uppercase; letter-spacing: .6px; }
+
+.profile-goal-card { padding: 16px 15px 21px; }
+.profile-goal-heading { display: flex; align-items: center; gap: 10px; }
+.profile-goal-heading .profile-card-icon { flex-basis: 43px; }
+.profile-goal-heading > div { flex: 1; min-width: 0; }
+.profile-goal-heading .profile-card-heading { margin-bottom: 4px; }
+.profile-goal-heading strong { font-size: 14px; }
+.profile-goal-check { display: grid; place-items: center; width: 34px; height: 34px; border: 2px solid #d8bfe0; border-radius: 9px; font-size: 23px; }
+.profile-goal-numbers { display: flex; justify-content: space-between; margin-top: 15px; color: #e6dce9; font-size: 13px; }
+.profile-goal-numbers span { color: #d4a9ce; font-size: 10px; text-transform: uppercase; letter-spacing: .6px; }
+.profile-progress-track { height: 12px; margin-top: 8px; border-radius: 99px; background: rgba(255, 255, 255, .13); overflow: hidden; }
+.profile-progress-track div { height: 100%; border-radius: inherit; background: linear-gradient(90deg, #da62c6, #f495dc); box-shadow: 0 0 16px rgba(241, 118, 213, .4); }
+.profile-progress-label { position: absolute; right: 18px; bottom: 5px; color: #e2c3de; font-size: 11px; }
+.profile-inline-message { margin: 12px 2px 0; color: #a1efb6; font-size: 14px; }
+
+.profile-modal-backdrop { position: fixed; z-index: 50; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(10, 5, 18, .72); backdrop-filter: blur(8px); }
+.profile-modal { width: min(100%, 420px); position: relative; padding: 25px 20px 20px; border: 1px solid rgba(248, 159, 226, .25); border-radius: 21px; color: var(--profile-ink); background: #25172f; box-shadow: 0 22px 55px rgba(0,0,0,.4); }
+.profile-modal h2 { margin: 0 34px 16px 0; font-size: 21px; }
+.profile-modal > p { color: var(--profile-muted); font-size: 13px; line-height: 1.5; }
+.profile-modal label { display: block; margin-top: 13px; color: #e7ddea; font-size: 13px; font-weight: 650; }
+.profile-modal input { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 12px 13px; border: 1px solid rgba(247, 183, 237, .21); border-radius: 12px; outline: none; color: #fff7fe; background: rgba(13, 8, 20, .42); font: inherit; font-weight: 500; }
+.profile-modal input:focus { border-color: #eb83d3; box-shadow: 0 0 0 3px rgba(235, 131, 211, .15); }
+.profile-modal-close { position: absolute; top: 12px; right: 13px; width: 33px; height: 33px; border: 0; border-radius: 10px; color: #fbe8f8; background: rgba(255,255,255,.08); font-size: 24px; cursor: pointer; }
+.profile-primary-button { width: 100%; margin-top: 17px; padding: 13px; border: 0; border-radius: 13px; color: #fff; background: linear-gradient(100deg, #b348a5, #e56dc8); font: inherit; font-weight: 750; cursor: pointer; }
+.profile-primary-button:disabled { opacity: .65; cursor: wait; }
+.profile-form-message { margin: 12px 0 0; color: #ffb7d7 !important; }
+
+@media (max-width: 390px) {
+  .profile-page { padding-right: 13px; padding-left: 13px; border-radius: 21px; }
+  .profile-hero { margin-right: -13px; margin-left: -13px; }
+  .profile-earnings-card { gap: 8px; padding-right: 11px; padding-left: 11px; }
+  .profile-card-heading { font-size: 15px; }
+  .profile-growth { font-size: 10px; }
+}

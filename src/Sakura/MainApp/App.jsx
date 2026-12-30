@@ -1,5 +1,3 @@
-import VaqtinchalikOylikChiqim from "./VaqtinchalikOylikChiqim"
-import VaqtinchalikHisobot from "./VaqtinchalikHisobot"
 import ArchivePage from "../Pages/Archive/ArchivePage"
 import HomePage from "../Pages/Home/HomeMain/HomePage"
 import WasherPanel from "../Panels/Washer/WasherPanel"
@@ -9,7 +7,15 @@ import OperatorPanel from "../Panels/Operator/OperatorPanel"
 import AdminPanel from "../../components/AdminPanel"
 import EgaPanel from "../../components/EgaPanel";
 import TeamsPanel from "../Pages/Teams/TeamsPanel";
+import Games from "../Pages/Games/Games";
+import BlockPuzzle from "../Games/BlockPuzzle/BlockPuzzle";
+import BubbleShooter from "../Games/BubbleShooter/BubbleShooter";
+import NeonGalaxy from "../Games/NeonGalaxy/NeonGalaxy";
 import BottomNavigation from "../BottomNavigation/BottomNavigation";
+import StatsPage from "../Pages/Stats/StatsPage";
+import ProfilPage from "../Pages/Profil/ProfilPage";
+import { updateExpenseFund } from "../Pages/Stats/expenseUtils";
+import { getFunctions, httpsCallable } from "firebase/functions";
 
 import logo from "../Pages/Home/Assets/logo.png";
 import carpet from "../Pages/Home/Assets/carpet.png";
@@ -27,38 +33,23 @@ import tayyorIcon from "../Pages/Home/Assets/tayyorIcon.png";
 
 import "./App.css";
 import { useState, useEffect } from "react"
-import { db } from "../../firebase";
+import { app, db } from "../../firebase";
 import {
   collection,
-  addDoc,
   onSnapshot,
   doc,
   updateDoc,
   deleteDoc,
   serverTimestamp,
-  query,
-  where,
   getDoc,
-  getDocs,
   setDoc,
-  increment,
-  limit,
-  documentId,
-  orderBy,
 } from "firebase/firestore";
 
-function InfoCard({ icon, title, value, suffix = "" }) {
-  return (
-    <div className="info-card">
-      <div className="info-card-icon">{icon}</div>
-      <div className="info-card-title">{title}</div>
-      <div className="info-card-value">
-        {value}
-        {suffix && <span className="info-card-suffix"> {suffix}</span>}
-      </div>
-    </div>
-  );
-}
+const functions = getFunctions(app);
+const submitWorkerRequest = httpsCallable(functions, "submitWorkerRequest");
+const verifyWorkerPassword = httpsCallable(functions, "verifyWorkerPassword");
+const changeWorkerPassword = httpsCallable(functions, "changeWorkerPassword");
+const initializeLegacyWorkerPassword = httpsCallable(functions, "initializeLegacyWorkerPassword");
 
 function App() {
   const [orders, setOrders] = useState([])
@@ -79,14 +70,14 @@ function App() {
   const [workerPhone, setWorkerPhone] = useState("")
   const [requestSent,setRequestSent,] = useState(false)
   const [loginPhone, setLoginPhone] = useState("")
-  const [currentWorker,setCurrentWorker] = useState(() => {
-    try {
-      const savedWorker = localStorage.getItem("worker");
-      return savedWorker ? JSON.parse(savedWorker) : null;
-    } catch {
-      return null;
-    }
-  })
+  const [loginPassword, setLoginPassword] = useState("")
+  const [loginBusy, setLoginBusy] = useState(false)
+  const [loginError, setLoginError] = useState("")
+  const [legacySetupOpen, setLegacySetupOpen] = useState(false)
+  const [legacyPassword, setLegacyPassword] = useState("")
+  const [currentWorker,setCurrentWorker] = useState(null)
+  const [mustChangePassword, setMustChangePassword] = useState(false)
+  const [temporaryPassword, setTemporaryPassword] = useState("")
   const [washerPrices,setWasherPrices] = useState({})
   const [priceInputs,setPriceInputs] = useState({})
   const [driverPrices, setDriverPrices] = useState({})
@@ -95,36 +86,13 @@ function App() {
   const [teams, setTeams] = useState([])
   const [teamEarnings, setTeamEarnings] = useState({})
   const [page, setPage] = useState("home");
-  const [showExpenseModal, setShowExpenseModal] = useState(false);
-  const [expenseItems, setExpenseItems] = useState([]);
-  const [statsTab, setStatsTab] = useState("stats");
-  const [todayWorkers, setTodayWorkers] = useState([]);
   const [loading, setLoading] = useState({});
   const [assetsLoaded, setAssetsLoaded] = useState(false);
-  const [stats, setStats] = useState({
-    income: 0,
-    salary: 0,
-    expenseFund: 0,
-    profit: 0,
-  });
-  const [expenseForm, setExpenseForm] = useState({
-    category: "",
-    amount: "",
-    note: "",
-  });
-  const [expenseStats, setExpenseStats] = useState({
-    openingFund: 0,
-    earnedToday: 0,
-    spentToday: 0,
-    remainingFund: 0,
-  });
   
 
 
   const tg = window.Telegram?.WebApp
   const currentPhone = currentWorker?.phone;
-  const currentWorkerId = currentWorker?.firebaseId;
-  const currentWorkerRole = currentWorker?.role;
 
 
   async function runAction(actionId, callback) {
@@ -200,11 +168,6 @@ function App() {
 
   const sendWorkerRequest =
     async () => {
-
-      const telegramId = String(tg?.initDataUnsafe?.user?.id || "")
-
-      alert(tg?.initDataUnsafe?.user?.id)
-
       if (!workerName.trim()) {
         alert("Ism kiriting")
         return
@@ -215,17 +178,16 @@ function App() {
         return
       }
 
-      await addDoc(
-        collection(db, "workerRequests"),
-        { 
-          name: workerName,
-          phone: workerPhone,
-          role: "worker",
-          telegramId,
-          status: "pending",
-          createdAt: serverTimestamp(),
-        }
-      )
+      try {
+        await submitWorkerRequest({
+          name: workerName.trim(),
+          phone: workerPhone.trim(),
+          initData: tg?.initData || "",
+        });
+      } catch (error) {
+        alert(error?.message || "Ro‘yxatdan o‘tish so‘rovini yuborib bo‘lmadi.");
+        return;
+      }
 
       setRequestSent(true)
 
@@ -234,62 +196,69 @@ function App() {
   }
 
   const loginWorker = async () => {
-
-    const q = query(
-      collection(db, "workers"),
-      where(
-        "phone",
-        "==",
-        loginPhone
-      )
-    )
-
-    const snapshot = await getDocs(q) 
- 
-    if (snapshot.empty) {
-      alert(
-        "Worker topilmadi"
-      )
-      return
+    setLoginError("");
+    if (!loginPhone.trim() || !loginPassword) {
+      setLoginError("Telefon raqami va parolni kiriting.");
+      return;
     }
-
-    const workerDoc = snapshot.docs[0]
-    const worker = {firebaseId: workerDoc.id, ...workerDoc.data()}
-
-
-    await updateDoc(
-      doc(
-        db,
-        "workers",
-        worker.firebaseId
-      ),
-      { telegramId: tg?.initDataUnsafe?.user?.id || null}
-    )
-
-    const updatedWorker = {
-      ...worker,
-      telegramId: tg?.initDataUnsafe?.user?.id || null
+    setLoginBusy(true);
+    try {
+      const response = await verifyWorkerPassword({ phone: loginPhone.trim(), password: loginPassword });
+      const worker = response.data;
+      setCurrentWorker(worker);
+      setRole("");
+      setMustChangePassword(worker.mustChangePassword === true);
+      setTemporaryPassword(worker.mustChangePassword === true ? loginPassword : "");
+      setLoginPassword("");
+    } catch (error) {
+      setLoginError(error?.code === "functions/resource-exhausted"
+        ? "Ko‘p urinish bo‘ldi. 15 daqiqadan keyin qayta urinib ko‘ring."
+        : "Telefon raqami yoki parol noto‘g‘ri.");
+    } finally {
+      setLoginBusy(false);
     }
-
-    setCurrentWorker(updatedWorker)
-    setRole("")  
-
-    localStorage.setItem(
-      "worker",
-      JSON.stringify(updatedWorker)
-    )
-
   }
 
   const logout = () => {
-
-    localStorage.removeItem(
-      "worker"
-    )
-
     setCurrentWorker(null) 
     setRole("")
+    setMustChangePassword(false)
+    setTemporaryPassword("")
+    localStorage.removeItem("worker")
   }
+
+  const saveWorkerPassword = async (currentPassword, newPassword) => {
+    const response = await changeWorkerPassword({
+      phone: currentWorker?.phone,
+      currentPassword: currentPassword || temporaryPassword,
+      newPassword,
+    });
+    if (!response.data?.ok) throw new Error("Parolni yangilab bo‘lmadi.");
+    setMustChangePassword(false);
+    setTemporaryPassword("");
+    setCurrentWorker((worker) => worker ? { ...worker, mustChangePassword: false } : worker);
+  };
+
+  const initializeLegacyPassword = async () => {
+    setLoginError("");
+    if (legacyPassword.length < 8) {
+      setLoginError("Parol kamida 8 ta belgidan iborat bo‘lsin.");
+      return;
+    }
+    try {
+      const response = await initializeLegacyWorkerPassword({
+        phone: loginPhone.trim(),
+        newPassword: legacyPassword,
+        initData: tg?.initData || "",
+      });
+      setCurrentWorker(response.data);
+      setLegacySetupOpen(false);
+      setLegacyPassword("");
+      setLoginPassword("");
+    } catch {
+      setLoginError("Eski profilni Telegram orqali tasdiqlab bo‘lmadi.");
+    }
+  };
 
   const driverTeam = teams.find(
     (team) =>
@@ -598,62 +567,6 @@ function App() {
 
   useEffect(() => {
 
-    if (!currentWorkerId)
-      return
-
-    const unsubscribe = onSnapshot(
-
-      doc(
-        db,
-        "workers",
-        currentWorkerId
-      ),
-
-      (snapshot) => {
-
-        const data = snapshot.data()
-
-        if (!data) return
-         
-        if (
-          currentWorkerRole !== "admin" &&
-          currentWorkerRole !== "ega" &&
-          data.role !== currentWorkerRole
-        ) {
-
-          localStorage.removeItem("worker")
-
-          window.location.reload()
-
-          return
-        }
-
-        setCurrentWorker((worker) => worker ? ({
-          ...worker,
-          ...data
-        }) : worker)
-
-        if (
-          data.status === "bloklangan"
-        ) {
-          localStorage.removeItem("worker")
-          setCurrentWorker(null)
-          setRole("")
-          alert("Siz bloklangansiz")
-
-          return
-        }
-
-      }
-
-    )
-
-    return () => unsubscribe()
-
-  }, [currentWorkerId, currentWorkerRole])
-
-  useEffect(() => {
-
     const unsubscribe = onSnapshot(
       doc(
         db,
@@ -698,109 +611,6 @@ function App() {
       }
     )
   }, [])
-
-
-  {/* ===== statistikaga tegishli ===== */}
-  // Ushbu ma'lumot yuklagichlar render holatiga bog'liq emas; sahifa yoki bo'lim o'zgarganda qayta chaqiriladi.
-  useEffect(() => {
-    if (page === "stats") {
-      loadTodayStats();
-      loadTodayWorkers();
-
-      if (statsTab === "expense") {
-        loadExpenseFund();
-      }
-    }
-  }, [page, statsTab]); // eslint-disable-line react-hooks/exhaustive-deps
-
-
-  async function ensureExpenseDocument() {
-
-    const today = getTodayString()
-
-    const expenseRef = doc(db, "expenses", today);
- 
-    const expenseSnap = await getDoc(expenseRef);
-
-    if (expenseSnap.exists()) {
-      return expenseRef;
-    }
-
-    let openingFund = 0;
-
-    const lastExpenseQuery = query(
-      collection(db, "expenses"),
-      orderBy(documentId(), "desc"),
-      limit(1)
-    );
-
-    const lastExpenseSnap = await getDocs(lastExpenseQuery);
-
-    if (!lastExpenseSnap.empty) {
-      openingFund = Number(
-        lastExpenseSnap.docs[0].data().remainingFund || 0
-      );
-    }
-
-    await setDoc(expenseRef, {
-      openingFund,
-      earnedToday: 0,
-      spentToday: 0,
-      currentFund: openingFund,
-      remainingFund: openingFund,
-      createdAt: serverTimestamp(),
-    });
-
-    return expenseRef;
-
-  }
-
-
-  async function updateExpenseFund(order) {
-
-    const carpet = Number(order.kvm || 0) * 3000;
-    const blanket = Number(order.blanketCount || 0) * 15000;
-    const yakandoz = Number(order.yakandozCount || 0) * 15000;
-    const curtain = Number(order.curtainMeter || 0) * 3000;
-    const earnedToday = carpet + blanket + yakandoz + curtain;
-
-    const expenseRef = await ensureExpenseDocument()
-
-    await updateDoc(expenseRef, {
-      earnedToday: increment(earnedToday),
-      currentFund: increment(earnedToday),
-      remainingFund: increment(earnedToday),
-    });
-
-  }
-
-
-  async function addExpense({
-    category,
-    amount,
-    note,
-  }) {
-
-    const expenseRef = await ensureExpenseDocument()
-
-    await addDoc(
-      collection(expenseRef,"items"),
-      {
-        category,
-        amount:Number(amount),
-        note,
-        createdAt:serverTimestamp(),
-        worker:currentWorker.phone
-      }
-    );
-
-    await updateDoc(expenseRef,{
-      spentToday:increment(Number(amount)),
-      currentFund:increment(-Number(amount)),
-      remainingFund:increment(-Number(amount))
-    });
-
-  }
 
 
   function calculateTotalSalary(
@@ -1099,6 +909,35 @@ function App() {
   }
 
   
+  if (mustChangePassword && currentWorker) {
+    return (
+      <div className="password-first-login">
+        <h1>Yangi parol o‘rnating</h1>
+        <p>Bu vaqtinchalik parol. Davom etish uchun uni almashtiring.</p>
+        <form onSubmit={async (event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const nextPassword = String(form.get("newPassword") || "");
+          const confirmPassword = String(form.get("confirmPassword") || "");
+          if (nextPassword.length < 8) return setLoginError("Yangi parol kamida 8 ta belgidan iborat bo‘lsin.");
+          if (nextPassword !== confirmPassword) return setLoginError("Yangi parollar mos kelmadi.");
+          try {
+            await saveWorkerPassword(temporaryPassword, nextPassword);
+            setLoginError("");
+          } catch {
+            setLoginError("Parolni yangilab bo‘lmadi. Qayta urinib ko‘ring.");
+          }
+        }}>
+          <input name="newPassword" type="password" placeholder="Yangi parol" autoComplete="new-password" required />
+          <input name="confirmPassword" type="password" placeholder="Yangi parolni takrorlang" autoComplete="new-password" required />
+          {loginError && <p role="alert">{loginError}</p>}
+          <button type="submit">Parolni saqlash</button>
+          <button type="button" onClick={logout}>Chiqish</button>
+        </form>
+      </div>
+    );
+  }
+
   {/* ===== kirish ===== */}
   if (!currentWorker && !requestSent ) {
     return (
@@ -1115,12 +954,25 @@ function App() {
           }
         /> 
  
-        <br /><br />  
+        <br /><br />
+
+        <input
+          placeholder="Parol"
+          type="password"
+          autoComplete="current-password"
+          value={loginPassword}
+          onChange={(e) => setLoginPassword(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") loginWorker(); }}
+        />
+
+        {loginError && <p role="alert">{loginError}</p>}
+        <br /><br />
 
         <button
-          onClick={() => {loginWorker()}}
+          onClick={loginWorker}
+          disabled={loginBusy}
         >
-          Kirish
+          {loginBusy ? "Tekshirilmoqda…" : "Kirish"}
         </button> 
  
         <br /><br />
@@ -1132,6 +984,18 @@ function App() {
         >
           Ro'yxatdan o'tish
         </button>
+        <br /><br />
+        <button type="button" onClick={() => { setLegacySetupOpen((open) => !open); setLoginError(""); }}>
+          Eski profil uchun parol o‘rnatish
+        </button>
+        {legacySetupOpen && (
+          <div style={{ marginTop: 12 }}>
+            <p>Bu amal Sakura Telegram Mini App ichida ochilganda ishlaydi.</p>
+            <input type="password" placeholder="Yangi parol (kamida 8 belgi)" value={legacyPassword} onChange={(event) => setLegacyPassword(event.target.value)} autoComplete="new-password" />
+            <button type="button" onClick={initializeLegacyPassword}>Parol o‘rnatish</button>
+            {loginError && <p role="alert">{loginError}</p>}
+          </div>
+        )}
       </div>
     )
   }
@@ -1204,207 +1068,6 @@ function App() {
   }
 
 
-  {/* ===== statistikaga tegishli ===== */}
-  async function loadTodayStats() {
-
-    const today = getTodayString()
-
-    const archiveQuery = query(
-      collection(db, "archives"),
-      where("archiveDate", "==", today)
-    );
-
-    const archiveSnap = await getDocs(archiveQuery);
-
-    let income = 0;
-    let salary = 0;
-
-    archiveSnap.forEach((doc) => {
-
-      const order = doc.data();
-
-      income += Number(order.price || 0);
-      salary += Number(order.totalSalary || 0);
-
-    });
-
-    const expenseRef = doc(db, "expenses", today);
-
-    const expenseSnap = await getDoc(expenseRef);
-
-    let expenseFund = 0;
-
-
-    if (expenseSnap.exists()) {
-
-      const expense = expenseSnap.data();
-      expenseFund = Number(expense.earnedToday || 0);
-
-    }
-
-    const profit = income - salary - expenseFund;
-
-    setStats(prev => ({
-      ...prev,
-      income,
-      salary,
-      expenseFund,
-      profit,
-    }));
-
-  }
-
-
-  function formatMoney(value) {
-    return Number(value || 0).toLocaleString("uz-UZ");
-  }
-
-  /* ===== chiqim fondiniki ===== */
-  const expenseCategories = [
-    "⛽️ Yoqilg'i",
-    "🧴 Shampun",
-    "🧸 Yumos",
-    "⚡️ kommunal to'lov",
-    "📦 Rulon paket",
-    "📦 Adyol upakovka",
-    "🖨 Reklama",
-    "🍲 abet",
-    "📝 Boshqa..."
-  ];
-
-
-  async function loadExpenseFund() {
-    const today = getTodayString();
-
-    const expenseRef = doc(db, "expenses", today);
-    const expenseSnap = await getDoc(expenseRef);
-
-    if (!expenseSnap.exists()) {
-      setExpenseItems([]);
-
-      setExpenseStats({
-        openingFund: 0,
-        earnedToday: 0,
-        spentToday: 0,
-        remainingFund: 0,
-      });
-
-      return;
-    }
-
-    const expense = expenseSnap.data();
-
-    setExpenseStats({
-      openingFund: Number(expense.openingFund || 0),
-      earnedToday: Number(expense.earnedToday || 0),
-      spentToday: Number(expense.spentToday || 0),
-      remainingFund: Number(expense.remainingFund || 0),
-    });
- 
-    const itemsQuery = query(
-      collection(expenseRef, "items"),
-      orderBy("createdAt", "desc")
-    );
-
-    const itemsSnap = await getDocs(itemsQuery);
-
-    const list = itemsSnap.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }));
-
-    setExpenseItems(list);
-  }
-
-
-  const saveExpense = async () => {
-    if (!expenseForm.category) {
-      alert("Kategoriyani tanlang");
-      return;
-    }
-
-    if (!expenseForm.amount) {
-      alert("Summani kiriting");
-      return;
-    }
-
-    await addExpense({
-      category: expenseForm.category,
-      amount: expenseForm.amount,
-      note: expenseForm.note
-    });
-
-    setExpenseForm({
-      category: "",
-      amount: "",
-      note: ""
-    });
-
-    setShowExpenseModal(false);
-
-    loadExpenseFund();
-  };
-
-
-  async function getWorkerEarnings(startDate) {
-
-    const workersMap = {};
-    let totalSalary = 0;
-
-    // Hozircha faqat bitta kun
-    const workerRef = doc(db, "workerEarnings", startDate);
-    const workerSnap = await getDoc(workerRef);
-
-    if (!workerSnap.exists()) {
-      return {
-        totalSalary: 0,
-        workers: [],
-      };
-    }
-
-    Object.entries(workerSnap.data()).forEach(([phone, worker]) => {
-
-      const driverSalary = Number(worker.driverSalary || 0);
-      const washerSalary = Number(worker.washerSalary || 0);
-      const packingSalary = Number(worker.packingsalary ?? worker.packingSalary ?? 0);
-
-      const workerTotal = driverSalary + washerSalary + packingSalary;
-
-      totalSalary += workerTotal;
-
-      workersMap[phone] = {
-        phone,
-        name: worker.name,
-        driverSalary,
-        washerSalary,
-        packingSalary,
-        totalSalary: workerTotal,
-      };
-
-    });
-
-    const workers = Object.values(workersMap);
-
-    workers.sort(
-      (a, b) => b.totalSalary - a.totalSalary
-    );
-
-    return {
-      totalSalary,
-      workers,
-    };
-  }
-
-
-  async function loadTodayWorkers() {
-    const today = getTodayString();
-
-    const result = await getWorkerEarnings(today);
-
-    setTodayWorkers(result.workers);
-  }
-
-
   return (
 
   <div 
@@ -1428,236 +1091,12 @@ function App() {
     )}
 
 
-    {/* ===== statistika =====  */}
-    {page === "stats" && (<div style={{padding: 15,}}>
-
-      <div className="stats-tabs">
-
-        <button
-          className={statsTab === "stats"
-            ? "stats-tab active"
-            : "stats-tab"}
-          onClick={() => setStatsTab("stats")}
-        >
-          📊 Statistika
-        </button>
-
-        <button
-          className={statsTab === "expense"
-            ? "stats-tab active"
-            : "stats-tab"}
-          onClick={() => setStatsTab("expense")}
-        >
-          💸 Chiqim fondi
-        </button>
-
-      </div>
-
-      {statsTab === "stats" && (<>
-
-        <div className="stats-cards">
-
-          <InfoCard
-            icon="💰"
-            title="Jami tushum"
-            value={formatMoney(stats.income)}
-            suffix="so'm"
-          />
-
-          <InfoCard
-            icon="👷"
-            title="Jami ish haqi"
-            value={formatMoney(stats.salary)}
-            suffix="so'm"
-          />
-
-          <InfoCard
-            icon="💸"
-            title="Chiqim fondi"
-            value={formatMoney(stats.expenseFund)}
-            suffix="so'm"
-          />
-
-          <InfoCard
-            icon="💵"
-            title="Sof foyda"
-            value={formatMoney(stats.profit)}
-            suffix="so'm"
-          />
-
-        </div>
-
-        <div className="today-workers-card">
-
-          <h3>👷 Bugungi ishchilar</h3>
-
-          {todayWorkers.length === 0 ? (
-
-            <div className="empty-workers">
-              Bugun hali ish haqi hisoblanmagan
-            </div>
-
-          ) : (
-
-            todayWorkers.map(worker => (
-
-              <div
-                key={worker.phone}
-                className="today-worker-item"
-              >
-
-                <span>
-                  {worker.name}
-                </span>
-
-                <strong>
-                  {formatMoney(worker.totalSalary)} so'm
-                </strong>
-
-              </div>
-
-            ))
-
-          )}
-
-        </div>
-
-      </>)}
-
-      {statsTab === "expense" && (
-        <div marginBottom>
-
-          <div className="stats-cards">
-
-            <InfoCard
-              icon="🏦"
-              title="Boshlang'ich"
-              value={formatMoney(expenseStats.openingFund)}
-              suffix="so'm"
-            />
-
-            <InfoCard
-              icon="📈"
-              title="Qo'shildi"
-              value={formatMoney(expenseStats.earnedToday)}
-              suffix="so'm"
-            />
-
-            <InfoCard
-              icon="💸"
-              title="Ishlatildi"
-              value={formatMoney(expenseStats.spentToday)}
-              suffix="so'm"
-            />
-
-            <InfoCard
-              icon="💰"
-              title="Mavjud"
-              value={formatMoney(expenseStats.remainingFund)}
-              suffix="so'm"
-            />
-
-          </div>
-
-          <button
-            className="add-expense-btn"
-            onClick={() => setShowExpenseModal(true)}
-          >
-            ➕ Xarajat qo'shish
-          </button>
-
-          <div className="expense-history-card">
-
-            <div className="expense-history-header">
-              💸 Bugungi xarajatlar
-            </div>
-
-            {expenseItems.length === 0 ? (
-              <div className="expense-empty">
-                Bugun hali xarajat qo'shilmagan
-              </div>
-            ) : (
-              expenseItems.map(item => (
-                <div className="expense-item-card" key={item.id}>
-   
-                  <div className="expense-item-top">
-                    <span className="expense-category">
-                      {item.category}
-                    </span>
-
-                    <span className="expense-amount">
-                      {formatMoney(item.amount)} so'm
-                    </span>
-                  </div>
-
-                  {item.note && (
-                    <div className="expense-note">
-                      {item.note}
-                    </div>   
-                  )}
-  
-                  <div className="expense-footer">
-                    <span>{item.worker}</span>
-  
-                    <span>
-                      {item.createdAt?.toDate?.().toLocaleTimeString(
-                        "uz-UZ",
-                        {
-                          hour: "2-digit",
-                          minute: "2-digit"
-                        }
-                      )}
-                    </span>
-                  </div>
-
-                </div>
-              ))
-            )}
-
-          </div>
-
-        </div>
-      )}
-
-    </div>)}
+    {page === "stats" && <StatsPage currentWorker={currentWorker} />}
 
 
     {/* ===== profil ===== */}
     {page === "profile" && (
-      <div>
-
-        <InfoCard
-          icon="💰"
-          title="Mavjud"
-          value={formatMoney(expenseStats.remainingFund)}
-          suffix="so'm"
-        />
-
-        <button
-          className="add-expense-btn"
-          onClick={() => setShowExpenseModal(true)}
-        >
-          ➕ Xarajat qo'shish
-        </button>
-
-        <div
-          style={{
-            marginTop: 10,
-            padding: 10,
-            borderRadius: 5,
-            border: "3px solid #ff0000",
-
-           }}
-        >
-          <button onClick={logout}>
-            Chiqish
-          </button>
-        </div> 
-
-         <VaqtinchalikHisobot />
-         <VaqtinchalikOylikChiqim/>
-
-      </div>
+      <ProfilPage currentWorker={currentWorker} onLogout={logout} onChangePassword={saveWorkerPassword} />
     )}
 
 
@@ -1787,99 +1226,29 @@ function App() {
     )}
 
 
+    {page === "games" && <Games setPage={setPage} />}
+
+    {page === "blockPuzzle" && (
+      <BlockPuzzle onBack={() => setPage("games")} />
+    )}
+    {page === "bubbleShooter" && (
+      <BubbleShooter onBack={() => setPage("games")} />
+    )}
+    {page === "neonGalaxy" && (
+      <NeonGalaxy onBack={() => setPage("games")} />
+    )}
+
     {page === "archive" && (
       <ArchivePage/>
     )}
 
 
     <BottomNavigation
-      page={page}
+      page={page === "blockPuzzle" || page === "neonGalaxy" ? "games" : page}
       setPage={setPage}
       currentWorker={currentWorker}
     />
 
-    {showExpenseModal && (
-
-      <div
-        className="expense-modal-overlay"
-        onClick={() => setShowExpenseModal(false)}
-      >
-
-        <div
-          className="expense-modal"
-          onClick={(e) => e.stopPropagation()}
-        >
-
-          <h2>📋 Xarajat qo'shish</h2>
-          <select
-            value={expenseForm.category}
-            onChange={(e)=>setExpenseForm({
-              ...expenseForm,
-              category:e.target.value
-            })}
-          >
-
-            <option value="">Kategoriya tanlang</option>
-
-            {expenseCategories.map(item=>(
-              <option key={item}>
-                {item}
-              </option>
-            ))}
-
-          </select>
-
-          {expenseForm.category==="📝 Boshqa..." && (
-            <input
-              placeholder="Kategoriya nomi"
-              value={expenseForm.category}
-              onChange={(e)=> setExpenseForm({
-                ...expenseForm,
-                category:e.target.value
-              })}
-            />
-          )}
-
-          <input
-            type="number"
-            placeholder="Summa"
-            value={expenseForm.amount}
-            onChange={(e) => setExpenseForm({
-              ...expenseForm,
-              amount: e.target.value
-            })}
-          />
-
-          <input
-            placeholder="Izoh"
-            value={expenseForm.note}
-            onChange={(e) => setExpenseForm({
-              ...expenseForm,
-              note: e.target.value
-            })}
-          />
-
-          <div className="expense-modal-buttons">
-            <button 
-              className="expense-cancel-btn"
-              onClick={() => setShowExpenseModal(false)}
-            >
-              Bekor qilish
-            </button>
-
-            <button 
-              className="expense-save-btn"
-              onClick={saveExpense}
-            >
-              Saqlash
-            </button>
-          </div>
-
-        </div>
-
-      </div>
-
-    )}
   </div>
   )
 }
