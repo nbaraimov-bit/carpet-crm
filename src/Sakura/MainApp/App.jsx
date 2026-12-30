@@ -1,5 +1,3 @@
-import VaqtinchalikOylikChiqim from "./VaqtinchalikOylikChiqim"
-import VaqtinchalikHisobot from "./VaqtinchalikHisobot"
 import ArchivePage from "../Pages/Archive/ArchivePage"
 import HomePage from "../Pages/Home/HomeMain/HomePage"
 import WasherPanel from "../Panels/Washer/WasherPanel"
@@ -15,8 +13,9 @@ import BubbleShooter from "../Games/BubbleShooter/BubbleShooter";
 import NeonGalaxy from "../Games/NeonGalaxy/NeonGalaxy";
 import BottomNavigation from "../BottomNavigation/BottomNavigation";
 import StatsPage from "../Pages/Stats/StatsPage";
-import ExpenseTab from "../Pages/Stats/ExpenseTab/ExpenseTab";
+import ProfilPage from "../Pages/Profil/ProfilPage";
 import { updateExpenseFund } from "../Pages/Stats/expenseUtils";
+import { getFunctions, httpsCallable } from "firebase/functions";
 
 import logo from "../Pages/Home/Assets/logo.png";
 import carpet from "../Pages/Home/Assets/carpet.png";
@@ -34,21 +33,23 @@ import tayyorIcon from "../Pages/Home/Assets/tayyorIcon.png";
 
 import "./App.css";
 import { useState, useEffect } from "react"
-import { db } from "../../firebase";
+import { app, db } from "../../firebase";
 import {
   collection,
-  addDoc,
   onSnapshot,
   doc,
   updateDoc,
   deleteDoc,
   serverTimestamp,
-  query,
-  where,
   getDoc,
-  getDocs,
   setDoc,
 } from "firebase/firestore";
+
+const functions = getFunctions(app);
+const submitWorkerRequest = httpsCallable(functions, "submitWorkerRequest");
+const verifyWorkerPassword = httpsCallable(functions, "verifyWorkerPassword");
+const changeWorkerPassword = httpsCallable(functions, "changeWorkerPassword");
+const initializeLegacyWorkerPassword = httpsCallable(functions, "initializeLegacyWorkerPassword");
 
 function App() {
   const [orders, setOrders] = useState([])
@@ -69,14 +70,14 @@ function App() {
   const [workerPhone, setWorkerPhone] = useState("")
   const [requestSent,setRequestSent,] = useState(false)
   const [loginPhone, setLoginPhone] = useState("")
-  const [currentWorker,setCurrentWorker] = useState(() => {
-    try {
-      const savedWorker = localStorage.getItem("worker");
-      return savedWorker ? JSON.parse(savedWorker) : null;
-    } catch {
-      return null;
-    }
-  })
+  const [loginPassword, setLoginPassword] = useState("")
+  const [loginBusy, setLoginBusy] = useState(false)
+  const [loginError, setLoginError] = useState("")
+  const [legacySetupOpen, setLegacySetupOpen] = useState(false)
+  const [legacyPassword, setLegacyPassword] = useState("")
+  const [currentWorker,setCurrentWorker] = useState(null)
+  const [mustChangePassword, setMustChangePassword] = useState(false)
+  const [temporaryPassword, setTemporaryPassword] = useState("")
   const [washerPrices,setWasherPrices] = useState({})
   const [priceInputs,setPriceInputs] = useState({})
   const [driverPrices, setDriverPrices] = useState({})
@@ -92,8 +93,6 @@ function App() {
 
   const tg = window.Telegram?.WebApp
   const currentPhone = currentWorker?.phone;
-  const currentWorkerId = currentWorker?.firebaseId;
-  const currentWorkerRole = currentWorker?.role;
 
 
   async function runAction(actionId, callback) {
@@ -169,11 +168,6 @@ function App() {
 
   const sendWorkerRequest =
     async () => {
-
-      const telegramId = String(tg?.initDataUnsafe?.user?.id || "")
-
-      alert(tg?.initDataUnsafe?.user?.id)
-
       if (!workerName.trim()) {
         alert("Ism kiriting")
         return
@@ -184,17 +178,16 @@ function App() {
         return
       }
 
-      await addDoc(
-        collection(db, "workerRequests"),
-        { 
-          name: workerName,
-          phone: workerPhone,
-          role: "worker",
-          telegramId,
-          status: "pending",
-          createdAt: serverTimestamp(),
-        }
-      )
+      try {
+        await submitWorkerRequest({
+          name: workerName.trim(),
+          phone: workerPhone.trim(),
+          initData: tg?.initData || "",
+        });
+      } catch (error) {
+        alert(error?.message || "Ro‘yxatdan o‘tish so‘rovini yuborib bo‘lmadi.");
+        return;
+      }
 
       setRequestSent(true)
 
@@ -203,62 +196,69 @@ function App() {
   }
 
   const loginWorker = async () => {
-
-    const q = query(
-      collection(db, "workers"),
-      where(
-        "phone",
-        "==",
-        loginPhone
-      )
-    )
-
-    const snapshot = await getDocs(q) 
- 
-    if (snapshot.empty) {
-      alert(
-        "Worker topilmadi"
-      )
-      return
+    setLoginError("");
+    if (!loginPhone.trim() || !loginPassword) {
+      setLoginError("Telefon raqami va parolni kiriting.");
+      return;
     }
-
-    const workerDoc = snapshot.docs[0]
-    const worker = {firebaseId: workerDoc.id, ...workerDoc.data()}
-
-
-    await updateDoc(
-      doc(
-        db,
-        "workers",
-        worker.firebaseId
-      ),
-      { telegramId: tg?.initDataUnsafe?.user?.id || null}
-    )
-
-    const updatedWorker = {
-      ...worker,
-      telegramId: tg?.initDataUnsafe?.user?.id || null
+    setLoginBusy(true);
+    try {
+      const response = await verifyWorkerPassword({ phone: loginPhone.trim(), password: loginPassword });
+      const worker = response.data;
+      setCurrentWorker(worker);
+      setRole("");
+      setMustChangePassword(worker.mustChangePassword === true);
+      setTemporaryPassword(worker.mustChangePassword === true ? loginPassword : "");
+      setLoginPassword("");
+    } catch (error) {
+      setLoginError(error?.code === "functions/resource-exhausted"
+        ? "Ko‘p urinish bo‘ldi. 15 daqiqadan keyin qayta urinib ko‘ring."
+        : "Telefon raqami yoki parol noto‘g‘ri.");
+    } finally {
+      setLoginBusy(false);
     }
-
-    setCurrentWorker(updatedWorker)
-    setRole("")  
-
-    localStorage.setItem(
-      "worker",
-      JSON.stringify(updatedWorker)
-    )
-
   }
 
   const logout = () => {
-
-    localStorage.removeItem(
-      "worker"
-    )
-
     setCurrentWorker(null) 
     setRole("")
+    setMustChangePassword(false)
+    setTemporaryPassword("")
+    localStorage.removeItem("worker")
   }
+
+  const saveWorkerPassword = async (currentPassword, newPassword) => {
+    const response = await changeWorkerPassword({
+      phone: currentWorker?.phone,
+      currentPassword: currentPassword || temporaryPassword,
+      newPassword,
+    });
+    if (!response.data?.ok) throw new Error("Parolni yangilab bo‘lmadi.");
+    setMustChangePassword(false);
+    setTemporaryPassword("");
+    setCurrentWorker((worker) => worker ? { ...worker, mustChangePassword: false } : worker);
+  };
+
+  const initializeLegacyPassword = async () => {
+    setLoginError("");
+    if (legacyPassword.length < 8) {
+      setLoginError("Parol kamida 8 ta belgidan iborat bo‘lsin.");
+      return;
+    }
+    try {
+      const response = await initializeLegacyWorkerPassword({
+        phone: loginPhone.trim(),
+        newPassword: legacyPassword,
+        initData: tg?.initData || "",
+      });
+      setCurrentWorker(response.data);
+      setLegacySetupOpen(false);
+      setLegacyPassword("");
+      setLoginPassword("");
+    } catch {
+      setLoginError("Eski profilni Telegram orqali tasdiqlab bo‘lmadi.");
+    }
+  };
 
   const driverTeam = teams.find(
     (team) =>
@@ -564,62 +564,6 @@ function App() {
     getPrices()
 
   }, [])
-
-  useEffect(() => {
-
-    if (!currentWorkerId)
-      return
-
-    const unsubscribe = onSnapshot(
-
-      doc(
-        db,
-        "workers",
-        currentWorkerId
-      ),
-
-      (snapshot) => {
-
-        const data = snapshot.data()
-
-        if (!data) return
-         
-        if (
-          currentWorkerRole !== "admin" &&
-          currentWorkerRole !== "ega" &&
-          data.role !== currentWorkerRole
-        ) {
-
-          localStorage.removeItem("worker")
-
-          window.location.reload()
-
-          return
-        }
-
-        setCurrentWorker((worker) => worker ? ({
-          ...worker,
-          ...data
-        }) : worker)
-
-        if (
-          data.status === "bloklangan"
-        ) {
-          localStorage.removeItem("worker")
-          setCurrentWorker(null)
-          setRole("")
-          alert("Siz bloklangansiz")
-
-          return
-        }
-
-      }
-
-    )
-
-    return () => unsubscribe()
-
-  }, [currentWorkerId, currentWorkerRole])
 
   useEffect(() => {
 
@@ -965,6 +909,35 @@ function App() {
   }
 
   
+  if (mustChangePassword && currentWorker) {
+    return (
+      <div className="password-first-login">
+        <h1>Yangi parol o‘rnating</h1>
+        <p>Bu vaqtinchalik parol. Davom etish uchun uni almashtiring.</p>
+        <form onSubmit={async (event) => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          const nextPassword = String(form.get("newPassword") || "");
+          const confirmPassword = String(form.get("confirmPassword") || "");
+          if (nextPassword.length < 8) return setLoginError("Yangi parol kamida 8 ta belgidan iborat bo‘lsin.");
+          if (nextPassword !== confirmPassword) return setLoginError("Yangi parollar mos kelmadi.");
+          try {
+            await saveWorkerPassword(temporaryPassword, nextPassword);
+            setLoginError("");
+          } catch {
+            setLoginError("Parolni yangilab bo‘lmadi. Qayta urinib ko‘ring.");
+          }
+        }}>
+          <input name="newPassword" type="password" placeholder="Yangi parol" autoComplete="new-password" required />
+          <input name="confirmPassword" type="password" placeholder="Yangi parolni takrorlang" autoComplete="new-password" required />
+          {loginError && <p role="alert">{loginError}</p>}
+          <button type="submit">Parolni saqlash</button>
+          <button type="button" onClick={logout}>Chiqish</button>
+        </form>
+      </div>
+    );
+  }
+
   {/* ===== kirish ===== */}
   if (!currentWorker && !requestSent ) {
     return (
@@ -981,12 +954,25 @@ function App() {
           }
         /> 
  
-        <br /><br />  
+        <br /><br />
+
+        <input
+          placeholder="Parol"
+          type="password"
+          autoComplete="current-password"
+          value={loginPassword}
+          onChange={(e) => setLoginPassword(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") loginWorker(); }}
+        />
+
+        {loginError && <p role="alert">{loginError}</p>}
+        <br /><br />
 
         <button
-          onClick={() => {loginWorker()}}
+          onClick={loginWorker}
+          disabled={loginBusy}
         >
-          Kirish
+          {loginBusy ? "Tekshirilmoqda…" : "Kirish"}
         </button> 
  
         <br /><br />
@@ -998,6 +984,18 @@ function App() {
         >
           Ro'yxatdan o'tish
         </button>
+        <br /><br />
+        <button type="button" onClick={() => { setLegacySetupOpen((open) => !open); setLoginError(""); }}>
+          Eski profil uchun parol o‘rnatish
+        </button>
+        {legacySetupOpen && (
+          <div style={{ marginTop: 12 }}>
+            <p>Bu amal Sakura Telegram Mini App ichida ochilganda ishlaydi.</p>
+            <input type="password" placeholder="Yangi parol (kamida 8 belgi)" value={legacyPassword} onChange={(event) => setLegacyPassword(event.target.value)} autoComplete="new-password" />
+            <button type="button" onClick={initializeLegacyPassword}>Parol o‘rnatish</button>
+            {loginError && <p role="alert">{loginError}</p>}
+          </div>
+        )}
       </div>
     )
   }
@@ -1098,27 +1096,7 @@ function App() {
 
     {/* ===== profil ===== */}
     {page === "profile" && (
-      <div>
-        <ExpenseTab currentWorker={currentWorker} compact />
-
-        <div
-          style={{
-            marginTop: 10,
-            padding: 10,
-            borderRadius: 5,
-            border: "3px solid #ff0000",
-
-           }}
-        >
-          <button onClick={logout}>
-            Chiqish
-          </button>
-        </div> 
-
-         <VaqtinchalikHisobot />
-         <VaqtinchalikOylikChiqim/>
-
-      </div>
+      <ProfilPage currentWorker={currentWorker} onLogout={logout} onChangePassword={saveWorkerPassword} />
     )}
 
 
